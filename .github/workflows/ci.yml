@@ -30,17 +30,23 @@ jobs:
       run:
         working-directory: crates/locron-server/frontend
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: jdx/mise-action@08ae2a091c038e1e05ec6f5115dc5c69d5a2a6b8 # v5.1.2
+      - uses: actions/checkout@v7
+
+      - uses: jdx/mise-action@v5
         env:
           TMPDIR: ${{ runner.temp }}
         with:
           working_directory: crates/locron-server/frontend
           cache: false
+
       - run: pnpm install --frozen-lockfile --ignore-scripts
+
       - run: pnpm typecheck
+
       - run: pnpm test
+
       - run: pnpm build
+
       - name: Verify committed dashboard assets
         run: |
           git diff --exit-code -- dist
@@ -52,6 +58,7 @@ jobs:
     timeout-minutes: 35
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         include:
           - platform: x86_64-pc-windows-msvc
@@ -68,12 +75,15 @@ jobs:
       RUSTUP_TOOLCHAIN: ${{ matrix.rust }}
     steps:
       - uses: actions/checkout@v7
+
       - uses: dtolnay/rust-toolchain@v1
         with:
           toolchain: ${{ matrix.rust }}
+
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
+
       - name: Verify native toolchain
         shell: pwsh
         run: |
@@ -184,11 +194,14 @@ jobs:
             }
           }
           Write-Output ('windows-owner-observation ' + ($ownerResult | ConvertTo-Json -Compress -Depth 4))
+
       - name: Compile staged Windows workspace
         run: cargo check --workspace --locked
+
       - name: Verify cold core contracts with isolated fault fixtures
         id: native_core
         run: cargo test -p locron-core --lib --locked -- --test-threads=1
+
       - name: Verify isolated stock adapter policy and parent containment
         shell: pwsh
         run: |
@@ -198,6 +211,7 @@ jobs:
             cargo test -p locron-core --lib --locked windows::loader_tests::owned_loader_fixture_child -- --exact --nocapture --test-threads=1
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
+
       - name: Build pinned PR144 fixture artifacts and record provenance
         id: pr144_helpers
         if: ${{ !cancelled() && steps.native_core.outcome == 'success' }}
@@ -436,6 +450,7 @@ jobs:
                   env.write(f"LOCRON_PR144_CARGO_TARGET_DIR={build_target}\n")
           print("PR144 exact compiler artifacts pinned; native target=" + target)
           PY
+
       - name: Bind actual production and recovery prune artifacts
         if: ${{ !cancelled() && steps.native_core.outcome == 'success' }}
         env:
@@ -658,6 +673,7 @@ jobs:
               print("prune-artifact-binding FAIL phase=" + PHASE + " kind=" + type(error).__name__, file=sys.stderr)
               sys.exit(1)
           PY
+
       - name: Verify durable store and runtime library contracts
         if: ${{ !cancelled() && steps.native_core.outcome == 'success' }}
         env:
@@ -667,6 +683,7 @@ jobs:
         run: |
           python -c "import os, pathlib, sys; value = os.environ.get('CARGO_TARGET_DIR', ''); sys.exit(0 if value and pathlib.Path(value).is_absolute() else 'missing or relative qualification target')"
           cargo test -p locron-store -p locron-engine -p locron-server --lib --locked -- --test-threads=1
+
       - name: Upload second redacted PR144 row completion evidence
         if: ${{ always() && steps.pr144_helpers.outcome == 'success' }}
         uses: actions/upload-artifact@v7
@@ -675,6 +692,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
           path: ${{ env.LOCRON_PR144_SECOND_EVIDENCE_DIR }}/*.json
+
       - name: Qualify retained Engine output and bounded repair receipts
         env:
           CARGO_TARGET_DIR: ${{ env.LOCRON_PRUNE_RECOVERY_CARGO_TARGET_DIR }}
@@ -961,6 +979,7 @@ jobs:
           '@
           $program | python -
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Qualify explicit output prune and same-pending recovery receipts
         if: ${{ !cancelled() && steps.native_core.outcome == 'success' }}
         env:
@@ -1184,6 +1203,7 @@ jobs:
           '@
           $program | python -
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Prepare verified native foundation tail target
         id: native_tail
         if: ${{ !cancelled() && steps.native_core.outcome == 'success' }}
@@ -1192,6 +1212,7 @@ jobs:
           PRUNE_QUALIFICATION_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
         shell: bash
         run: python scripts/ci_windows_foundation_tail.py prepare
+
       - name: Verify native default doctor facts and output
         if: ${{ !cancelled() && steps.native_core.outcome == 'success' && steps.native_tail.outcome == 'success' }}
         shell: pwsh
@@ -1202,12 +1223,14 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo test -p locron --test cli --locked human_forms_leave_the_json_envelope_untouched -- --exact
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Verify native CLI wake ownership
         if: ${{ !cancelled() && steps.native_core.outcome == 'success' && steps.native_tail.outcome == 'success' }}
         shell: pwsh
         run: |
           cargo test -p locron --test cli --locked wake_socket_makes_new_manual_run_promptly_visible_to_daemon -- --exact
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Verify native CLI cancellation ownership
         if: ${{ !cancelled() && steps.native_core.outcome == 'success' && steps.native_tail.outcome == 'success' }}
         shell: pwsh
@@ -1216,36 +1239,42 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo test -p locron --test cli --locked durable_cancel_terminates_a_running_process -- --exact
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Refuse a foreign native wake peer
         if: ${{ !cancelled() && steps.native_core.outcome == 'success' && steps.native_tail.outcome == 'success' }}
         shell: pwsh
         run: |
           cargo test -p locron --test cli --locked windows_cli_control::foreign_wake_peer_is_refused_before_frame -- --exact
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Refuse a malformed native wake acknowledgment
         if: ${{ !cancelled() && steps.native_core.outcome == 'success' && steps.native_tail.outcome == 'success' }}
         shell: pwsh
         run: |
           cargo test -p locron --test cli --locked windows_cli_control::malformed_wake_ack_is_refused -- --exact
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Bound an idle native wake peer
         if: ${{ !cancelled() && steps.native_core.outcome == 'success' && steps.native_tail.outcome == 'success' }}
         shell: pwsh
         run: |
           cargo test -p locron --test cli --locked windows_cli_control::idle_wake_peer_expires_original_probe_deadline -- --exact
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Retain native owners across a withheld return
         if: ${{ !cancelled() && steps.native_core.outcome == 'success' && steps.native_tail.outcome == 'success' }}
         shell: pwsh
         run: |
           cargo test -p locron --test cli --locked windows_cli_control::withheld_native_return_retains_case_owner_at_deadline -- --exact
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Verify private native peer publication
         if: ${{ !cancelled() && steps.native_core.outcome == 'success' && steps.native_tail.outcome == 'success' }}
         shell: pwsh
         run: |
           cargo test -p locron --test cli --locked windows_cli_control::private_peer_publication_preserves_no_clobber_boundary -- --exact
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Verify owned bounded native CLI output capture
         if: ${{ !cancelled() && steps.native_core.outcome == 'success' && steps.native_tail.outcome == 'success' }}
         shell: pwsh
@@ -1254,12 +1283,15 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo test -p locron --test cli --locked windows_cli_control::native_cli_output_capture_contract -- --exact --nocapture
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Verify native registered service semantics
         if: ${{ !cancelled() && steps.native_core.outcome == 'success' && steps.native_tail.outcome == 'success' }}
         run: 'cargo test -p locron --bin locron --locked -- service:: --test-threads=2'
+
       - name: Verify optional native GUI launcher semantics
         if: ${{ !cancelled() && steps.native_core.outcome == 'success' && steps.native_tail.outcome == 'success' }}
         run: cargo test -p locron --test windows_service_launcher --features windows-service-launcher --locked -- --test-threads=1
+
       - name: Diagnose the stock Windows adapter after cold contracts
         if: always()
         shell: pwsh
@@ -1269,18 +1301,25 @@ jobs:
             exit 1
           }
           ./.github/scripts/windows-adapter-diagnostic.ps1
+
       - name: Build the native CLI for isolated Windows acceptance
         run: cargo build -p locron --locked
+
       - name: Verify actual registered daemon lifetimes
         run: cargo test -p locron --test windows_lifecycle --locked
+
       - name: Verify closed native heartbeat observations
         run: cargo test -p locron --test windows_heartbeat_observation --locked
+
       - name: Verify registered dashboard composition contracts
         run: cargo test -p locron --bin locron --locked -- service::windows_dashboard_tests
+
       - name: Verify guarded Windows output pruning
         run: cargo test -p locron --bin locron --locked -- tests::windows_prune_tests --test-threads=1
+
       - name: Verify all output maintenance and recovery contracts
         run: cargo test -p locron --bin locron --locked -- maintenance::tests
+
       - name: Verify all three native MCP admission helpers
         shell: pwsh
         run: |
@@ -1298,8 +1337,10 @@ jobs:
           }
           cargo test -p locron --bin locron --locked mcp::arguments::tests:: -- --test-threads=1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Verify native MCP stdio contracts
         run: cargo test -p locron --test mcp --locked
+
       - name: Verify focused native public history and active observations
         shell: pwsh
         run: |
@@ -1323,9 +1364,11 @@ jobs:
           if ($actualServer.Count -ne 1 -or $actualServer[0] -cne 'history_active_public_lifecycle_http') { throw 'Native public lifecycle HTTP selector is missing' }
           cargo test -p locron-server --test history_active --locked history_active_public_lifecycle_http -- --exact --test-threads=1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Verify native HTTP API and stream contracts
         if: ${{ !cancelled() && steps.native_core.outcome == 'success' && steps.native_tail.outcome == 'success' }}
         run: cargo test -p locron-server --test contract --locked
+
       - name: Record native artifact evidence
         shell: pwsh
         run: |
@@ -1341,12 +1384,14 @@ jobs:
           }
           $facts | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath windows-native-evidence.json -Encoding utf8
           Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $env:CARGO_TARGET_DIR 'debug/locron.exe') | Format-List | Out-File -FilePath windows-native-sha256.txt -Encoding utf8
+
       - name: Stage verified native artifact upload copies
         env:
           PRUNE_QUALIFICATION_PLATFORM: ${{ matrix.platform }}
           PRUNE_QUALIFICATION_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
         shell: bash
         run: python scripts/ci_windows_foundation_tail.py stage
+
       - uses: actions/upload-artifact@v7
         with:
           name: windows-native-${{ matrix.platform }}-rust-${{ matrix.rust }}
@@ -1356,7 +1401,7 @@ jobs:
 
       - name: Upload actual prune and state qualification receipts
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@v7
         with:
           name: prune-foundation-${{ matrix.platform }}-rust-${{ matrix.rust }}
           if-no-files-found: error
@@ -1376,20 +1421,30 @@ jobs:
         if: ${{ needs.windows-foundation.result != 'success' }}
         shell: pwsh
         run: throw 'Native Windows qualification did not succeed'
+
       - uses: actions/checkout@v7
+
       - uses: dtolnay/rust-toolchain@v1
         with:
           toolchain: 1.98.0
           components: rustfmt, clippy
+
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
+
       - run: cargo fmt --all --check
+
       - run: cargo clippy --workspace --locked -- -D warnings
+
       - run: cargo clippy -p locron-core -p locron-store -p locron-engine -p locron-server --lib --tests --locked -- -D warnings
+
       - run: cargo clippy -p locron --bin locron --test windows_lifecycle --test mcp --locked -- -D warnings
+
       - run: cargo clippy -p locron --bin locron-service-launcher --test windows_service_launcher --features windows-service-launcher --locked -- -D warnings
+
       - run: cargo clippy -p locron --test cli --locked -- -D warnings
+
       - run: cargo clippy -p locron --test windows_heartbeat_observation --locked -- -D warnings
 
   windows-full-test:
@@ -1398,6 +1453,7 @@ jobs:
     timeout-minutes: 35
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         include:
           - platform: x86_64-pc-windows-msvc
@@ -1414,12 +1470,15 @@ jobs:
       RUSTUP_TOOLCHAIN: ${{ matrix.rust }}
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f
+
+      - uses: dtolnay/rust-toolchain@v1
         with:
           toolchain: ${{ matrix.rust }}
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6
+
+      - uses: Swatinem/rust-cache@v2
         with:
           save-if: false
+
       - name: Verify requested native compiler
         shell: pwsh
         run: |
@@ -1431,6 +1490,7 @@ jobs:
           $requestedRelease = @($requestedCompiler | Where-Object { $_ -clike 'release: *' })
           if ($requestedRelease.Count -ne 1 -or $compiler -cnotcontains $requestedRelease[0]) { throw 'actual compiler must match requested toolchain release' }
           if ($compiler -cnotcontains 'host: ${{ matrix.platform }}') { throw 'test target must equal native rustc host' }
+
       - name: Build pinned PR144 fixture artifacts and record provenance
         id: pr144_helpers
         shell: bash
@@ -1508,6 +1568,7 @@ jobs:
               env.write(f"LOCRON_PR144_EVIDENCE_DIR={evidence}\n")
           print("PR144 exact compiler artifacts pinned; native target=" + target)
           PY
+
       - name: Bind actual production and recovery prune artifacts
         env:
           PRUNE_QUALIFICATION_PLATFORM: ${{ matrix.platform }}
@@ -1717,8 +1778,10 @@ jobs:
           '@
           $program | python -
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Run full native workspace tests
         run: cargo test --workspace --all-targets --locked
+
       - name: Upload redacted PR144 row completion evidence
         if: ${{ always() && steps.pr144_helpers.outcome == 'success' }}
         uses: actions/upload-artifact@v7
@@ -1727,6 +1790,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
           path: ${{ env.LOCRON_PR144_EVIDENCE_DIR }}/*.json
+
       - name: Qualify explicit output prune and same-pending recovery receipts
         env:
           PRUNE_QUALIFICATION_PLATFORM: ${{ matrix.platform }}
@@ -1945,9 +2009,10 @@ jobs:
           '@
           $program | python -
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Upload actual prune and state qualification receipts
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@v7
         with:
           name: prune-full-${{ matrix.platform }}-rust-${{ matrix.rust }}
           if-no-files-found: error
@@ -1960,6 +2025,7 @@ jobs:
     timeout-minutes: 35
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         include:
           - platform: x86_64-pc-windows-msvc
@@ -1971,13 +2037,16 @@ jobs:
       RUSTUP_TOOLCHAIN: 1.98.0
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f
+
+      - uses: dtolnay/rust-toolchain@v1
         with:
           toolchain: 1.98.0
           components: clippy
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6
+
+      - uses: Swatinem/rust-cache@v2
         with:
           save-if: false
+
       - name: Verify requested native compiler
         shell: pwsh
         run: |
@@ -1986,6 +2055,7 @@ jobs:
           $compiler | Write-Output
           if ($compiler -cnotcontains 'release: 1.98.0') { throw 'full Clippy requires Rust 1.98.0' }
           if ($compiler -cnotcontains 'host: ${{ matrix.platform }}') { throw 'Clippy target must equal native rustc host' }
+
       - name: Run warnings-denied full native workspace Clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
@@ -1997,6 +2067,7 @@ jobs:
       RUSTUP_TOOLCHAIN: ${{ matrix.rust }}
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         include:
           - rust: stable
@@ -2022,17 +2093,21 @@ jobs:
     runs-on: ${{ matrix.runner.os }}
     steps:
       - uses: actions/checkout@v7
+
       - uses: dtolnay/rust-toolchain@v1
         with:
           toolchain: ${{ matrix.rust }}
+
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
+
       - name: Record platform
         run: |
           uname -a
           rustc -vV
           test "$(rustup which rustc)" = "$(rustup which --toolchain "$RUSTUP_TOOLCHAIN" rustc)"
+
       - name: Build pinned PR144 fixture artifacts and record provenance
         id: pr144_helpers
         shell: bash
@@ -2110,6 +2185,7 @@ jobs:
               env.write(f"LOCRON_PR144_EVIDENCE_DIR={evidence}\n")
           print("PR144 exact compiler artifacts pinned; native target=" + target)
           PY
+
       - name: Bind actual production and recovery prune artifacts
         env:
           PRUNE_QUALIFICATION_PLATFORM: ${{ matrix.runner.platform }}
@@ -2317,7 +2393,9 @@ jobs:
               print("prune-artifact-binding FAIL phase=" + PHASE + " kind=" + type(error).__name__, file=sys.stderr)
               sys.exit(1)
           PY_PRUNE_PRODUCER
+
       - run: cargo test --workspace --all-targets
+
       - name: Upload redacted PR144 row completion evidence
         if: ${{ always() && steps.pr144_helpers.outcome == 'success' }}
         uses: actions/upload-artifact@v7
@@ -2326,6 +2404,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
           path: ${{ env.LOCRON_PR144_EVIDENCE_DIR }}/*.json
+
       - name: Qualify retained Engine output and bounded repair receipts
         env:
           ENGINE_QUALIFICATION_PLATFORM: ${{ matrix.runner.platform }}
@@ -2606,6 +2685,7 @@ jobs:
               print("engine-output-receipt FAIL phase=" + PHASE + " kind=" + type(error).__name__, file=sys.stderr)
               sys.exit(ACTUAL_TEST_STATUS if ACTUAL_TEST_STATUS not in (None, 0) else 1)
           PY_ENGINE_RECEIPT
+
       - name: Qualify explicit output prune and same-pending recovery receipts
         env:
           PRUNE_QUALIFICATION_PLATFORM: ${{ matrix.runner.platform }}
@@ -2822,6 +2902,7 @@ jobs:
               print("prune94-receipt FAIL phase=" + PHASE + " kind=" + type(error).__name__, file=sys.stderr)
               sys.exit(ACTUAL_STATUS if ACTUAL_STATUS not in (None, 0) else 1)
           PY_PRUNE_RECEIVER
+
       - name: Qualify exact state-discovery receipts
         env:
           PRUNE_QUALIFICATION_PLATFORM: ${{ matrix.runner.platform }}
@@ -3007,9 +3088,10 @@ jobs:
               print("state14-receipt FAIL phase=" + PHASE + " kind=" + type(error).__name__, file=sys.stderr)
               sys.exit(ACTUAL_STATUS if ACTUAL_STATUS not in (None, 0) else 1)
           PY_STATE_RECEIVER
+
       - name: Upload actual Engine output qualification receipts
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@v7
         with:
           name: engine-output-${{ matrix.runner.platform }}-rust-${{ matrix.rust }}
           if-no-files-found: error
@@ -3018,7 +3100,7 @@ jobs:
 
       - name: Upload actual prune and state qualification receipts
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@v7
         with:
           name: prune-state-${{ matrix.runner.platform }}-rust-${{ matrix.rust }}
           if-no-files-found: error
@@ -3033,6 +3115,7 @@ jobs:
       RUSTUP_TOOLCHAIN: ${{ matrix.rust }}
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         include:
           - rust: 1.98.0
@@ -3046,19 +3129,25 @@ jobs:
     runs-on: ${{ matrix.runner.os }}
     steps:
       - uses: actions/checkout@v7
+
       - uses: dtolnay/rust-toolchain@v1
         with:
           toolchain: ${{ matrix.rust }}
           components: rustfmt, clippy
+
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
+
       - name: Record toolchain
         run: |
           rustc -vV
           test "$(rustup which rustc)" = "$(rustup which --toolchain "$RUSTUP_TOOLCHAIN" rustc)"
+
       - run: cargo fmt --all --check
+
       - run: cargo clippy --workspace --all-targets -- -D warnings
+
       - name: Dependency direction
         run: bash scripts/check-dependency-direction.sh
 
@@ -3068,6 +3157,7 @@ jobs:
     timeout-minutes: 45
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         include:
           - target: x86_64-pc-windows-msvc
@@ -3081,12 +3171,15 @@ jobs:
       RUSTUP_TOOLCHAIN: 1.94.0
     steps:
       - uses: actions/checkout@v7
+
       - uses: dtolnay/rust-toolchain@v1
         with:
           toolchain: 1.94.0
+
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: false
+
       - name: Build native executable pair with static CRT
         env:
           RUSTFLAGS: '-C target-feature=+crt-static'
@@ -3099,6 +3192,7 @@ jobs:
           if ($compiler -cnotcontains 'host: ${{ matrix.target }}') { throw 'package target must equal native rustc host' }
           cargo build --release --locked -p locron --bins --features windows-service-launcher --target '${{ matrix.target }}'
           if ($LASTEXITCODE -ne 0) { throw 'native release build failed' }
+
       - name: Verify native Windows archive and ownership contracts
         env:
           RUSTFLAGS: '-C target-feature=+crt-static'
@@ -3106,6 +3200,7 @@ jobs:
         run: |
           cargo test --locked -p locron --bin locron --target '${{ matrix.target }}' self_update::windows_ -- --test-threads=1
           if ($LASTEXITCODE -ne 0) { throw 'native Windows distribution contract fixtures failed' }
+
       - name: Verify stock PowerShell installer bootstrap
         shell: powershell
         run: |
@@ -3115,6 +3210,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'retained uninstaller bootstrap differs from reviewed source' }
           & './scripts/test-windows-installer.ps1'
           if (-not $?) { throw 'stock PowerShell installer bootstrap fixtures failed' }
+
       - name: Package and verify current-version ZIP without developer PATH
         shell: powershell
         run: |
@@ -3141,6 +3237,7 @@ jobs:
             version_check_path = 'Windows system directories only'
           }
           $verification | ConvertTo-Json -Depth 5 | Set-Content -Encoding UTF8 package-artifacts/verification.json
+
       - name: Preserve native package verification
         uses: actions/upload-artifact@v7
         with:
@@ -3149,6 +3246,7 @@ jobs:
             package-artifacts/*.zip
             package-artifacts/verification.json
           if-no-files-found: error
+
       - name: Package and probe paired Windows draft ZIP
         env:
           LOCRON_SOURCE_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -3189,6 +3287,7 @@ jobs:
             probe_bytes = 'staged final ZIP members'
           }
           $verification | ConvertTo-Json -Depth 8 | Set-Content -Encoding UTF8 paired-draft-artifacts/verification.json
+
       - name: Preserve paired Windows draft package verification
         uses: actions/upload-artifact@v7
         with:
@@ -3208,10 +3307,12 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v7
+
       - uses: actions/download-artifact@v8
         with:
           pattern: windows-paired-package-draft-*
           path: paired-evidence
+
       - name: Verify both architecture artifacts belong to this run
         env:
           LOCRON_SOURCE_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -3232,27 +3333,36 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+
       - name: Shellcheck installer and release scripts
         run: |
           sudo apt-get install -y shellcheck
           shellcheck install.sh scripts/generate-release-checksums.sh scripts/test-generate-release-checksums.sh scripts/render-homebrew-formula.sh scripts/test-render-homebrew-formula.sh scripts/crates-version-inventory.sh scripts/test-crates-version-inventory.sh scripts/check-release-version.sh scripts/test-check-release-version.sh
+
       - name: Test crates.io inventory classification
         run: |
           sh scripts/test-crates-version-inventory.sh
           sh scripts/test-check-release-version.sh
+
       - name: Shellcheck usage.sh
         run: |
           shellcheck scripts/usage.sh
+
       - name: Test Homebrew formula rendering
         run: sh scripts/test-render-homebrew-formula.sh
+
       - name: Test signing, immutable release and updater boundaries
         run: python3 -B scripts/test-release-scripts.py
+
       - name: Test Windows archive and versioned release boundaries
         run: python3 -B scripts/test-windows-distribution.py
+
       - name: Test paired Windows package evidence coherence
         run: python3 -B scripts/test-windows-paired-evidence.py
+
       - name: Check release checksum filenames
         run: sh scripts/test-generate-release-checksums.sh
+
       - name: Refuse unsupported platforms and musl
         run: |
           set -eu
@@ -3302,6 +3412,7 @@ jobs:
             echo "expected refusal for musl"; cat musl.log; exit 1
           fi
           grep -q "musl-based Linux is not supported" musl.log
+
       - name: Install a pinned release on Linux
         run: |
           set -eu
@@ -3315,12 +3426,15 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
+
       - uses: dtolnay/rust-toolchain@v1
         with:
           toolchain: 1.94.0
+
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
+
       - name: Verify package inventory
         shell: bash
         run: |
@@ -3340,6 +3454,7 @@ jobs:
                   {name: "locron-service-launcher", required: ["windows-service-launcher"], test: false}
                 ]
           '
+
       - name: Package and inspect archives
         shell: bash
         run: |
@@ -3357,5 +3472,6 @@ jobs:
             fi
           done
           grep -q '/dist/index.html$' "$RUNNER_TEMP/locron-server.files"
+
       - name: Rehearse workspace publication
         run: cargo publish --workspace --dry-run --locked
