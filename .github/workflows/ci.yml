@@ -2085,7 +2085,7 @@ jobs:
           - rust: stable
             runner:
               platform: macos-aarch64
-              os: macos-14
+              os: macos-15
           - rust: 1.94.0
             runner:
               platform: linux-x86_64
@@ -3125,7 +3125,7 @@ jobs:
           - rust: 1.98.0
             runner:
               platform: macos-aarch64
-              os: macos-14
+              os: macos-15
     runs-on: ${{ matrix.runner.os }}
     steps:
       - uses: actions/checkout@v7
