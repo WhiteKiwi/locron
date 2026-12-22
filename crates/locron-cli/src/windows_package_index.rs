@@ -445,11 +445,11 @@ mod tests {
         database
     }
 
-    fn bytes(database: &Connection) -> Vec<u8> {
+    fn bytes(database: &mut Connection) -> Vec<u8> {
         database.serialize(MAIN_DB).unwrap().to_vec()
     }
 
-    fn verify(database: &Connection) -> Result<IndexFacts> {
+    fn verify(database: &mut Connection) -> Result<IndexFacts> {
         verify_index_snapshot(
             &bytes(database),
             &registration(),
@@ -460,8 +460,8 @@ mod tests {
 
     #[test]
     fn pinned_schema_accepts_directory_and_console_alias_without_claiming_child_hashes() {
-        let database = fixture();
-        let original = bytes(&database);
+        let mut database = fixture();
+        let original = bytes(&mut database);
         let facts = verify_index_snapshot(
             &original,
             &registration(),
@@ -473,7 +473,7 @@ mod tests {
         assert_eq!(facts.console_alias, ALIAS);
         assert_eq!(facts.console, format!("{ROOT}\\locron.exe"));
         assert_eq!(facts.snapshot_sha256, sha256_hex(&original));
-        assert_eq!(bytes(&database), original);
+        assert_eq!(bytes(&mut database), original);
         // This proof remains accepted if a fictitious installed child is absent;
         // live five-leaf/canonical/image verification must independently refuse it.
     }
@@ -492,7 +492,7 @@ mod tests {
             assert!(path.len() <= VALUE_LIMIT);
             maintenance_path(path).unwrap();
         }
-        let database = fixture();
+        let mut database = fixture();
         database
             .execute("UPDATE portable SET filepath=?1 WHERE filetype=2", [&root])
             .unwrap();
@@ -508,12 +508,12 @@ mod tests {
             console_alias: &alias,
             ..registration()
         };
-        let original = bytes(&database);
+        let original = bytes(&mut database);
         let facts = verify_index_snapshot(&original, &selected, &root, original_deadline).unwrap();
         assert_eq!(facts.directory, root);
         assert_eq!(facts.console_alias, alias);
         assert_eq!(facts.console, console);
-        assert_eq!(bytes(&database), original);
+        assert_eq!(bytes(&mut database), original);
     }
 
     #[test]
@@ -528,9 +528,9 @@ mod tests {
             "UPDATE portable SET filepath=filepath||'.stale' WHERE filetype=2",
             "UPDATE portable SET filepath=filepath||'.extra' WHERE filetype=3",
         ] {
-            let database = fixture();
+            let mut database = fixture();
             database.execute_batch(sql).unwrap();
-            assert!(verify(&database).is_err(), "accepted mutation {sql}");
+            assert!(verify(&mut database).is_err(), "accepted mutation {sql}");
         }
     }
 
@@ -542,9 +542,9 @@ mod tests {
             "INSERT INTO portable VALUES('C:\\extra',2,'','')",
             "INSERT INTO portable VALUES('C:\\links\\locron-service-launcher.exe',3,'','C:\\launcher.exe')",
         ] {
-            let database = fixture();
+            let mut database = fixture();
             database.execute_batch(sql).unwrap();
-            assert!(verify(&database).is_err(), "accepted mutation {sql}");
+            assert!(verify(&mut database).is_err(), "accepted mutation {sql}");
         }
     }
 
@@ -565,15 +565,15 @@ mod tests {
              CREATE TABLE portable(filepath TEXT NOT NULL UNIQUE,filetype INT64 NOT NULL,sha256 BLOB,symlinktarget TEXT);
              INSERT INTO portable SELECT * FROM old; DROP TABLE old;",
         ] {
-            let database = fixture();
+            let mut database = fixture();
             database.execute_batch(sql).unwrap();
-            assert!(verify(&database).is_err(), "accepted mutation {sql}");
+            assert!(verify(&mut database).is_err(), "accepted mutation {sql}");
         }
     }
 
     #[test]
     fn registration_version_source_product_code_and_index_path_are_not_guessed() {
-        let original = bytes(&fixture());
+        let original = bytes(&mut fixture());
         for changed in [
             Registration {
                 package_id: "foreign.locron",
@@ -618,7 +618,7 @@ mod tests {
 
     #[test]
     fn snapshot_wal_size_metadata_and_value_caps_refuse_without_repair() {
-        let original = bytes(&fixture());
+        let original = bytes(&mut fixture());
         for position in [18, 19] {
             let mut wal = original.clone();
             wal[position] = 2;
@@ -641,7 +641,7 @@ mod tests {
             )
             .is_err()
         );
-        let database = fixture();
+        let mut database = fixture();
         for number in 0..5 {
             database
                 .execute(
@@ -650,36 +650,36 @@ mod tests {
                 )
                 .unwrap();
         }
-        assert!(verify(&database).is_err());
-        let database = fixture();
+        assert!(verify(&mut database).is_err());
+        let mut database = fixture();
         database
             .execute(
                 "UPDATE portable SET sha256=?1 WHERE filetype=3",
                 ["x".repeat(VALUE_LIMIT + 1)],
             )
             .unwrap();
-        assert!(verify(&database).is_err());
-        let database = fixture();
+        assert!(verify(&mut database).is_err());
+        let mut database = fixture();
         database
             .execute(
                 "UPDATE metadata SET value=?1 WHERE name='databaseIdentifier'",
                 ["x".repeat(VALUE_LIMIT + 1)],
             )
             .unwrap();
-        assert!(verify(&database).is_err());
-        let database = fixture();
+        assert!(verify(&mut database).is_err());
+        let mut database = fixture();
         database
             .execute(
                 "UPDATE metadata SET value=?1 WHERE name='databaseIdentifier'",
                 ["before\0after"],
             )
             .unwrap();
-        assert!(verify(&database).is_err());
+        assert!(verify(&mut database).is_err());
     }
 
     #[test]
     fn deserialized_snapshot_is_readonly_and_uses_no_attached_database() {
-        let original = bytes(&fixture());
+        let original = bytes(&mut fixture());
         let database = bounded_reader(&original, Instant::now() + Duration::from_secs(30)).unwrap();
         assert!(database.execute("DELETE FROM portable", []).is_err());
         assert!(
@@ -706,7 +706,7 @@ mod tests {
 
     #[test]
     fn original_expiry_and_finite_progress_work_refuse() {
-        let original = bytes(&fixture());
+        let original = bytes(&mut fixture());
         assert!(verify_index_snapshot(&original, &registration(), ROOT, Instant::now()).is_err());
         let database = bounded_reader(&original, Instant::now() + Duration::from_secs(30)).unwrap();
         let error = database.query_row::<i64, _, _>(
