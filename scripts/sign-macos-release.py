@@ -28,7 +28,6 @@ import uuid
 IDENTITY = "F998EC776E413B3E4D00D5A1D63BBE6FA5C5765E"
 TEAM = "4H4Z446LHS"
 IDENTIFIER = "dev.locron.cli"
-PROFILE = "c6s-notary"
 SECRET_NAMES = (
     "MACOS_CERTIFICATE_BASE64",
     "MACOS_CERTIFICATE_PASSWORD",
@@ -73,11 +72,8 @@ def command(args):
 
 
 def hosted_credentials(environ=None):
-    """Return signing credentials from the environment, or None when none are set."""
+    """Read the five required hosted signing secrets."""
     environ = os.environ if environ is None else environ
-    present = [name for name in SECRET_NAMES if environ.get(name)]
-    if not present:
-        return None
     missing = [name for name in SECRET_NAMES if not environ.get(name)]
     if missing:
         raise ValueError("missing macOS signing secrets: " + ", ".join(missing))
@@ -99,20 +95,17 @@ def hosted_credentials(environ=None):
 @contextlib.contextmanager
 def temporary_signing_keychain(credentials, run, directory):
     """Import the Developer ID certificate into a throwaway keychain and remove it afterwards."""
-    private = Path(directory)
-    private.chmod(0o700)
-    keychain = private / "signing.keychain-db"
-    cert = private / "certificate.p12"
-    key = private / "notary.p8"
-    for path, payload in ((cert, credentials["certificate"]), (key, credentials["notary_key"].encode())):
-        with path.open("xb") as destination:
-            destination.write(payload)
-        path.chmod(0o600)
-    password = secrets.token_hex(32)
-    created = False
+    directory.mkdir(mode=0o700)
+    keychain = directory / "signing.keychain-db"
+    cert = directory / "certificate.p12"
+    key = directory / "notary.p8"
     try:
+        for path, payload in ((cert, credentials["certificate"]), (key, credentials["notary_key"].encode())):
+            with path.open("xb") as destination:
+                path.chmod(0o600)
+                destination.write(payload)
+        password = secrets.token_hex(32)
         run(["/usr/bin/security", "create-keychain", "-p", password, str(keychain)])
-        created = True
         run(["/usr/bin/security", "set-keychain-settings", "-lut", "21600", str(keychain)])
         run(["/usr/bin/security", "unlock-keychain", "-p", password, str(keychain)])
         run(["/usr/bin/security", "import", str(cert), "-P", credentials["certificate_password"],
@@ -125,14 +118,13 @@ def temporary_signing_keychain(credentials, run, directory):
         auth = ["--key", str(key), "--key-id", credentials["key_id"], "--issuer", credentials["issuer"]]
         yield str(keychain), auth
     finally:
-        if created and keychain.exists():
-            try:
+        try:
+            if keychain.exists():
                 run(["/usr/bin/security", "delete-keychain", str(keychain)])
-            except Exception:
-                pass
-        for path in (cert, key):
-            if path.exists():
-                path.unlink()
+        finally:
+            cert.unlink(missing_ok=True)
+            key.unlink(missing_ok=True)
+        directory.rmdir()
 
 
 def verify_notarization(binary, target, diagnostics, run):
@@ -225,7 +217,7 @@ def verify_signature(binary, run):
         raise ValueError("signature identity, timestamp or runtime verification failed")
 
 
-def sign_release(inputs, output, tag, run=command, lock_path=None, credentials=None):
+def sign_release(inputs, output, tag, *, credentials, credential_directory, run=command, lock_path=None):
     version = version_tag(tag)
     expected = {f"locron-{tag}-{target}.tar.gz" for target in TARGETS}
     if ({p.name for p in inputs.iterdir()} != expected or output.exists()
@@ -234,8 +226,6 @@ def sign_release(inputs, output, tag, run=command, lock_path=None, credentials=N
     output.parent.mkdir(parents=True, exist_ok=True)
     diagnostics = output.with_name(output.name + ".diagnostics")
     diagnostics.mkdir(mode=0o700)
-    keychain = str(Path.home() / "Library/Keychains/login.keychain-db")
-    notary_auth = ["--keychain-profile", PROFILE, "--keychain", keychain]
     lock_path = lock_path or Path.home() / "Library/Caches/home-hub/apple-signing.lock"
     with tempfile.TemporaryDirectory(prefix="locron-sign-", dir=output.parent) as temporary:
         staging = Path(temporary)
@@ -247,11 +237,7 @@ def sign_release(inputs, output, tag, run=command, lock_path=None, credentials=N
             directory = unpack(inputs / f"locron-{tag}-{target}.tar.gz", staging, target, tag)
             verify_binary(directory / "locron", arch, version, run)
             directories[target] = directory
-        with contextlib.ExitStack() as stack:
-            stack.enter_context(signing_lock(lock_path))
-            if credentials is not None:
-                keychain, auth = stack.enter_context(temporary_signing_keychain(credentials, run, staging))
-                notary_auth = [*auth, "--keychain", keychain]
+        with signing_lock(lock_path), temporary_signing_keychain(credentials, run, credential_directory) as (keychain, notary_auth):
             for directory in directories.values():
                 binary = directory / "locron"
                 run(["/usr/bin/codesign", "--force", "--sign", IDENTITY,
@@ -311,11 +297,10 @@ def main():
     if platform.system() != "Darwin" or platform.machine() != "arm64":
         raise ValueError("signing requires an ARM64 macOS runner")
     credentials = hosted_credentials()
-    if credentials is None:
-        raise ValueError("missing macOS signing secrets: " + ", ".join(SECRET_NAMES))
     for name in SECRET_NAMES:
         os.environ.pop(name, None)
-    sign_release(args.inputs, args.output, args.tag, credentials=credentials)
+    sign_release(args.inputs, args.output, args.tag, credentials=credentials,
+                 credential_directory=Path(os.environ["RUNNER_TEMP"]) / "locron-macos-signing")
 
 
 if __name__ == "__main__":

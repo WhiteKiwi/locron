@@ -145,9 +145,7 @@ The repository employs three automated GitHub Actions workflows:
   1. Build the four release targets on their hosted platforms and produce archives plus four
      Linux packages. Tagged releases follow reviewed exact-revision CI and Audit checks.
   2. Sign both macOS archives on a GitHub-hosted ARM64 macOS runner (`macos-15`).
-     The maintainer's Mac self-hosted signing runner (`locron-signing-${{ github.run_id }}`) is
-     retired and is no longer registered or selected. The job keeps the same guard: it accepts only a
-     push in `WhiteKiwi/locron` at a release tag.
+     The job accepts only a release tag pushed in `WhiteKiwi/locron`.
      Signing credentials come from repository Actions secrets, which the owner must add before the
      next tagged release: `MACOS_CERTIFICATE_BASE64` (Base64 of the Developer ID Application
      certificate and private key exported as PKCS#12), `MACOS_CERTIFICATE_PASSWORD` (that export's
@@ -158,10 +156,11 @@ The repository employs three automated GitHub Actions workflows:
      Application identity `F998EC776E413B3E4D00D5A1D63BBE6FA5C5765E`, team
      `4H4Z446LHS`, stable identifier `dev.locron.cli`, runtime and timestamp. It acquires the
      persistent shared `~/Library/Caches/home-hub/apple-signing.lock` using `fcntl.flock` and
-     never unlinks it. The helper imports the certificate into a temporary keychain created for the job and deletes
-     that keychain and the temporary credential files afterwards; the runner login Keychain is not used.
-     One ZIP of both signed executables is submitted to Apple notarization with the API key; accepted status,
-     issue-free notary log, strict signature checks and online
+     never unlinks it. The helper creates a private directory under `RUNNER_TEMP` for the
+     temporary keychain and credential files and removes them on exit. A separate `always()`
+     step cleans up any leftovers before artifacts are uploaded, including after signing fails.
+     The helper submits one ZIP of both signed executables to Apple with the API key. An accepted
+     status, issue-free notary log, strict signature checks and online
      `codesign -R=notarized --check-notarization` verification are required.
      Both final archives appear only after every check succeeds. An internal receipt and notary
      diagnostics are retained separately; no extra public asset or private key is distributed.
