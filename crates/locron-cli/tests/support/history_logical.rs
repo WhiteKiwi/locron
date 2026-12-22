@@ -387,7 +387,6 @@ fn logical_boundary(paths: &StatePaths, writer: Option<&Store>) -> Logical {
             let statement = checked(transaction.prepare(&sql));
             statement
                 .column_names()
-                .into_iter()
                 .map(str::to_owned)
                 .collect::<Vec<_>>()
         };

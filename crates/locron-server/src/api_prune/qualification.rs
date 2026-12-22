@@ -422,8 +422,7 @@ fn query(conn: &Connection, sql: &str, deadline: Instant) -> Table {
     let mut statement = need(checked(deadline, || conn.prepare(sql)), "oracle-prepare");
     let columns = statement
         .column_names()
-        .iter()
-        .map(|name| (*name).to_owned())
+        .map(str::to_owned)
         .collect::<Vec<_>>();
     let mut cursor = need(checked(deadline, || statement.query([])), "oracle-query");
     let mut rows = Vec::new();

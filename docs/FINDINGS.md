@@ -7806,3 +7806,42 @@ legacy-marker recognition in the binary. Both checks remain relative to the
 canonical executable, so another formula's shared prefix marker cannot classify
 a standalone installation. The frozen installation/service ownership contract
 already requires these refusals; no SPEC behavior amendment is needed.
+
+## PR #198 hosted macOS signing review (2026-12-22)
+
+The release job uses hosted `macos-15` under the exact repository and tag guard.
+Its Python context managers clean up after normal failures, but the workflow's
+only `always()` step retained diagnostics, and the release verification order
+still told the operator to start the former runner. Use a known job-private
+credential directory under `RUNNER_TEMP` so an independent always-run step can
+remove temporary credentials after an interrupted signing process. The
+[GitHub signing guide](https://docs.github.com/en/actions/how-tos/deploy/deploy-to-third-party-platforms/sign-xcode-applications)
+shows this cleanup pattern and documents hosted VM disposal. Apple's
+[notarytool guidance](https://developer.apple.com/videos/play/wwdc2021/10261/)
+documents direct App Store Connect API-key authentication.
+
+## PR #198 audit and Windows foundations (2026-12-22)
+
+[Audit run 51064976304](https://github.com/WhiteKiwi/locron/actions/runs/51064976304)
+reported six vulnerabilities and five yanked entries. RustSec specifies the
+patched floors [libsqlite3-sys 0.39.0](https://rustsec.org/advisories/RUSTSEC-2026-0459),
+[url 2.5.9](https://rustsec.org/advisories/RUSTSEC-2026-0592),
+[cookie 0.18.3](https://rustsec.org/advisories/RUSTSEC-2026-0594), and serde_json
+[1.0.157](https://rustsec.org/advisories/RUSTSEC-2026-0649) for
+[RUSTSEC-2026-0650](https://rustsec.org/advisories/RUSTSEC-2026-0650) and
+[RUSTSEC-2026-0649](https://rustsec.org/advisories/RUSTSEC-2026-0649).
+[RUSTSEC-2026-0659](https://rustsec.org/advisories/RUSTSEC-2026-0659)
+is also covered by 1.0.157. The crates.io index shows that rusqlite 0.40.x
+requires libsqlite3-sys 0.38.x. The compatible patched pair is rusqlite 0.41.1
+(Rust 1.89) and libsqlite3-sys 0.39.1 (Rust 1.88). The index lists non-yanked
+chacha20 0.10.2, pin-project-lite 0.2.19, and serde, serde_core, and
+serde_derive 1.0.230 with Rust requirements at or below 1.94.
+
+On [CI run 51037463394](https://github.com/WhiteKiwi/locron/actions/runs/51037463394),
+the two stable foundation rows failed during tail preparation. The x64 1.94 row
+instead failed at C-TERMINAL, phase maintenance-counts, in the output-repair
+caller contract. At [8d5c19e's x64 stable job](https://github.com/WhiteKiwi/locron/actions/runs/51058495202/job/157648402203),
+Rust 1.100.1 passed tail preparation with the new Cargo layout and ran the
+native tests. Staging the upload copies then failed with a generic ValueError.
+Commit d32e9e8 adds the fixed tail refusal detail to the error log and leaves
+artifact selection, validation, and packaging behavior intact.

@@ -842,3 +842,13 @@ release preparation ownership before lifecycle work starts. Real errors and
 late preparation still fail immediately. Preserve cold/first-run/refusal cases
 that intentionally create absent state and every existing lifecycle deadline;
 this changes setup scheduling, not product admission or test success criteria.
+
+## PR #198 audit and CI acceptance
+
+Resolve the six RustSec findings reported by Audit for PR #198 using available
+patched dependencies, retaining Rust 1.94 support. Clear yanked dependencies
+where the compatible graph permits it. Keep the native Windows foundation gates
+effective and correct any confirmed failure without weakening their test coverage.
+Tagged macOS publication must require successful hosted signing and notarization,
+and signing credentials must be cleaned up when signing fails. Current release
+instructions must describe the hosted process.
