@@ -103,8 +103,10 @@ jobs:
   sign-macos:
     name: Sign and notarize macOS archives
     needs: build
-    if: github.event_name == 'push' && github.repository == 'WhiteKiwi/locron' && startsWith(github.ref, 'refs/tags/')
-    runs-on: locron-signing-${{ github.run_id }}
+    # The Mac self-hosted signing runner was retired, so this job is disabled.
+    # Downstream publication still depends on it, so unsigned macOS archives are not published.
+    if: false
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
       contents: read
