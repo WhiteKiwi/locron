@@ -264,7 +264,8 @@ class ReleaseTests(unittest.TestCase):
 
     def test_workflow_signed_only_and_guarded(self):
         workflow = (ROOT / ".github/workflows/release.yml").read_text()
-        self.assertIn("runs-on: locron-signing-${{ github.run_id }}", workflow)
+        self.assertNotIn("locron-signing-", workflow)
+        self.assertIn("if: false", workflow.split("  sign-macos:\n", 1)[1].split("  publish-crates:\n", 1)[0])
         self.assertIn("github.event_name == 'push' && github.repository == 'WhiteKiwi/locron' && startsWith(github.ref, 'refs/tags/')", workflow)
         self.assertIn("needs: [build, sign-macos]", workflow)
         publisher = workflow.split("  publish:\n", 1)[1].split("  smoke-updater:\n", 1)[0]
