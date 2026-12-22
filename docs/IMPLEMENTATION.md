@@ -3135,12 +3135,14 @@ as existing fake-port order and machine envelopes; do not execute real-manager t
 
 The existing release build jobs remain hosted and produce unsigned internal archives. Add a
 tag-only macOS signing job after those builds, restricted to the exact repository and a release
-tag. It selects a release-specific foreground ephemeral runner on the maintainer's Mac; it is
-not a persistent runner service and accepts one reviewed job before de-registration. The parent
-publication session owns registration, exact-run observation, and cleanup. Do not expose this
-runner to PR or arbitrary-branch work. Use only `locron-signing-${{ github.run_id }}` as the runner selector, with
-`--no-default-labels` on the one-job runner. Private signing material remains in the existing login Keychain, and its search list,
-ACLs, defaults, and contents remain unchanged.
+tag. It runs on a GitHub-hosted ARM64 macOS runner (`macos-15`). Scope signing credentials
+to the tagged release job's signing step.
+The Developer ID certificate is imported from repository secrets (`MACOS_CERTIFICATE_BASE64`,
+`MACOS_CERTIFICATE_PASSWORD`) into a temporary keychain for the job, and notarization authenticates with the
+App Store Connect API key secrets (`MACOS_NOTARY_KEY`, `MACOS_NOTARY_KEY_ID`, `MACOS_NOTARY_ISSUER`).
+Missing secrets fail closed. The signing helper creates and deletes the temporary keychain and
+credential files in a private, job-scoped directory under `RUNNER_TEMP`. A separate `always()`
+step cleans up any leftovers before uploading signed inputs.
 
 A standard-library signing helper validates exactly the two expected Mac archive layouts,
 rejects traversal/symlink/unexpected members, verifies architecture and version, and stages copies
@@ -3150,8 +3152,8 @@ protocol. Sign both executables with the existing exact Developer ID Application
 `--timestamp`, `--options runtime`, and stable identifier `dev.locron.cli`. Verify strict signatures,
 expected team `4H4Z446LHS`, identity, timestamp, runtime flag, and executable architecture.
 
-Submit a ZIP containing both signed binaries with the existing `c6s-notary` login-Keychain
-profile, require accepted status, and inspect its log for issues. Bare executable tickets and ZIP
+Submit a ZIP containing both signed binaries with the App Store Connect API key
+from secrets, require accepted status, and inspect its log for issues. Bare executable tickets and ZIP
 files cannot be stapled; validate the online `notarized` code requirement with
 `codesign --check-notarization` after acceptance and document this limit. Repack the original archive layouts with the final signed binary bytes, README/licenses,
 and correct executable mode. Stage all outputs before replacing the output directory's files;
@@ -3193,10 +3195,9 @@ Pass version checks, formatting, warnings-denied locked Clippy, complete locked 
 both cargo-deny groups, signing/smoke/script fixtures, actionlint, shellcheck, and clean MSRV
 workspace package/publish dry runs. Review staged and unstaged changes, commit the scoped release
 candidate, and pass hosted PR CI/Audit before merging. Verify exact merged main checks before its
-immutable annotated v0.9.6 tag. The parent then starts the one-job signing runner for that reviewed
-tag and observes signing, publication, old-updater smoke, registry inventory, assets/digests,
-Homebrew, and runner cleanup. Read back this host's Locron registration/PIDs and signing Keychain
-metadata to confirm preservation. Inventory durable publication state before any retry.
+immutable annotated v0.9.6 tag. The parent observes the hosted signing and cleanup steps,
+publication, old-updater smoke, registry inventory, assets/digests, and Homebrew.
+Inventory durable publication state before any retry.
 
 ## Rustls advisory remediation (2026-09-28)
 
@@ -6796,3 +6797,40 @@ changing product behavior, direct dependency scope, or Rust 1.94 support.
    Verify: Cargo resolves the patched version under the existing manifests.
 3. Run dependency audit and relevant MSRV checks, then publish to the same PR.
    Verify: audit and existing CI gates succeed at the updated head.
+
+## PR #198 audit and CI acceptance (2026-12-22)
+
+Use targeted Cargo updates for the first patched SQLite, URL, cookie and
+serde_json releases, plus compatible non-yanked replacements. Move the
+rusqlite requirement to 0.41 because the current 0.40 series resolves
+libsqlite3-sys within the affected 0.38 series. Use Cargo's Rust 1.94 resolver
+and retain unrelated lockfile entries where possible. Verify both Audit groups,
+workspace checks and relevant tests on 1.94.0, and formatting and Clippy on 1.98.0.
+
+Rusqlite 0.41 returns an iterator from `Statement::column_names()`. Update the
+three prune and history test fixtures to collect owned column names directly
+from that iterator, preserving column order and all existing assertions. Verify
+with the MSRV all-target check, workspace tests, and warnings-denied Clippy.
+
+Keep the hosted signing job's exact repository/tag guard and signed-only
+publication. Use a fixed private directory within the job's runner temp
+directory for the certificate, API key and keychain, allowing a separate
+`always()` step to clean it even if Python cannot unwind. Keep normal cleanup
+in the helper. Test the signing failure path with injected commands and run
+workflow lint. Update active release instructions to use hosted signing.
+Credential-backed signing requires a real tagged release and is outside local verification.
+
+Follow the three native foundation jobs. Check the diagnostic refusal against
+the helper's invariants and require a local regression check for any proven CI
+defect. Preserve native test coverage, bounds, and staged artifact provenance.
+Archive exact job outcomes separately from local verification.
+
+### Windows Core receipt path spelling
+
+At tail preparation, select the unique enumerated cold Core path that matches
+Cargo's executable as a native path. Store the selected member's spelling
+in the receipt so it matches the inventory, before publishing the target.
+Stage retains exact membership, file identity, digest, and path placement
+checks. Verify with a fixture exercising Cargo's mixed-separator Windows
+spelling and stage's existing rejection paths, then rerun hosted native
+foundation jobs on the published commit.

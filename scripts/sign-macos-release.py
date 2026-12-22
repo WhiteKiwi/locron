@@ -1,9 +1,14 @@
 #!/usr/bin/env python3
-"""Sign the two reviewed macOS archives using the existing local Keychain.
+"""Sign the two reviewed macOS archives on a GitHub-hosted macOS runner.
 
-No credentials are copied or configured. Commands are injectable for hermetic tests.
+Release signing imports the Developer ID certificate from GitHub secrets into a
+temporary keychain and authenticates notarization with an App Store Connect API
+key supplied as a secret. Secret values are never printed. Commands are
+injectable for hermetic tests.
 """
 import argparse
+import base64
+import binascii
 import contextlib
 import fcntl
 import hashlib
@@ -12,6 +17,7 @@ import os
 from pathlib import Path, PurePosixPath
 import platform
 import re
+import secrets
 import subprocess
 import tarfile
 import tempfile
@@ -22,7 +28,13 @@ import uuid
 IDENTITY = "F998EC776E413B3E4D00D5A1D63BBE6FA5C5765E"
 TEAM = "4H4Z446LHS"
 IDENTIFIER = "dev.locron.cli"
-PROFILE = "c6s-notary"
+SECRET_NAMES = (
+    "MACOS_CERTIFICATE_BASE64",
+    "MACOS_CERTIFICATE_PASSWORD",
+    "MACOS_NOTARY_KEY",
+    "MACOS_NOTARY_KEY_ID",
+    "MACOS_NOTARY_ISSUER",
+)
 TARGETS = {"aarch64-apple-darwin": "arm64", "x86_64-apple-darwin": "x86_64"}
 FILES = {"locron", "README.md", "LICENSE-MIT", "LICENSE-APACHE"}
 
@@ -56,6 +68,63 @@ def command(args):
     if result.returncode:
         raise ToolFailure(args[0], result.returncode, result.stdout + result.stderr)
     return result.stdout + result.stderr
+
+
+
+def hosted_credentials(environ=None):
+    """Read the five required hosted signing secrets."""
+    environ = os.environ if environ is None else environ
+    missing = [name for name in SECRET_NAMES if not environ.get(name)]
+    if missing:
+        raise ValueError("missing macOS signing secrets: " + ", ".join(missing))
+    try:
+        certificate = base64.b64decode(environ["MACOS_CERTIFICATE_BASE64"], validate=True)
+    except (ValueError, binascii.Error):
+        raise ValueError("MACOS_CERTIFICATE_BASE64 is not valid Base64") from None
+    key = environ["MACOS_NOTARY_KEY"]
+    if not certificate or "PRIVATE KEY" not in key:
+        raise ValueError("certificate or notarization key is empty or invalid")
+    key_id = environ["MACOS_NOTARY_KEY_ID"].strip()
+    issuer = environ["MACOS_NOTARY_ISSUER"].strip()
+    if not re.fullmatch(r"[A-Z0-9]{6,20}", key_id) or not re.fullmatch(r"[0-9a-fA-F-]{36}", issuer):
+        raise ValueError("notarization key ID or issuer has an unexpected shape")
+    return {"certificate": certificate, "certificate_password": environ["MACOS_CERTIFICATE_PASSWORD"],
+            "notary_key": key, "key_id": key_id, "issuer": issuer}
+
+
+@contextlib.contextmanager
+def temporary_signing_keychain(credentials, run, directory):
+    """Import the Developer ID certificate into a throwaway keychain and remove it afterwards."""
+    directory.mkdir(mode=0o700)
+    keychain = directory / "signing.keychain-db"
+    cert = directory / "certificate.p12"
+    key = directory / "notary.p8"
+    try:
+        for path, payload in ((cert, credentials["certificate"]), (key, credentials["notary_key"].encode())):
+            with path.open("xb") as destination:
+                path.chmod(0o600)
+                destination.write(payload)
+        password = secrets.token_hex(32)
+        run(["/usr/bin/security", "create-keychain", "-p", password, str(keychain)])
+        run(["/usr/bin/security", "set-keychain-settings", "-lut", "21600", str(keychain)])
+        run(["/usr/bin/security", "unlock-keychain", "-p", password, str(keychain)])
+        run(["/usr/bin/security", "import", str(cert), "-P", credentials["certificate_password"],
+             "-T", "/usr/bin/codesign", "-t", "cert", "-f", "pkcs12", "-k", str(keychain)])
+        run(["/usr/bin/security", "set-key-partition-list", "-S", "apple-tool:,apple:", "-s", "-k", password, str(keychain)])
+        found = run(["/usr/bin/security", "find-identity", "-v", "-p", "codesigning", str(keychain)])
+        if not re.search(rf"\b{IDENTITY}\s+\"Developer ID Application:", found, re.IGNORECASE):
+            raise ValueError("approved Developer ID fingerprint not found in temporary keychain")
+        cert.unlink()
+        auth = ["--key", str(key), "--key-id", credentials["key_id"], "--issuer", credentials["issuer"]]
+        yield str(keychain), auth
+    finally:
+        try:
+            if keychain.exists():
+                run(["/usr/bin/security", "delete-keychain", str(keychain)])
+        finally:
+            cert.unlink(missing_ok=True)
+            key.unlink(missing_ok=True)
+        directory.rmdir()
 
 
 def verify_notarization(binary, target, diagnostics, run):
@@ -148,7 +217,7 @@ def verify_signature(binary, run):
         raise ValueError("signature identity, timestamp or runtime verification failed")
 
 
-def sign_release(inputs, output, tag, run=command, lock_path=None):
+def sign_release(inputs, output, tag, *, credentials, credential_directory, run=command, lock_path=None):
     version = version_tag(tag)
     expected = {f"locron-{tag}-{target}.tar.gz" for target in TARGETS}
     if ({p.name for p in inputs.iterdir()} != expected or output.exists()
@@ -157,7 +226,6 @@ def sign_release(inputs, output, tag, run=command, lock_path=None):
     output.parent.mkdir(parents=True, exist_ok=True)
     diagnostics = output.with_name(output.name + ".diagnostics")
     diagnostics.mkdir(mode=0o700)
-    keychain = str(Path.home() / "Library/Keychains/login.keychain-db")
     lock_path = lock_path or Path.home() / "Library/Caches/home-hub/apple-signing.lock"
     with tempfile.TemporaryDirectory(prefix="locron-sign-", dir=output.parent) as temporary:
         staging = Path(temporary)
@@ -169,7 +237,7 @@ def sign_release(inputs, output, tag, run=command, lock_path=None):
             directory = unpack(inputs / f"locron-{tag}-{target}.tar.gz", staging, target, tag)
             verify_binary(directory / "locron", arch, version, run)
             directories[target] = directory
-        with signing_lock(lock_path):
+        with signing_lock(lock_path), temporary_signing_keychain(credentials, run, credential_directory) as (keychain, notary_auth):
             for directory in directories.values():
                 binary = directory / "locron"
                 run(["/usr/bin/codesign", "--force", "--sign", IDENTITY,
@@ -180,7 +248,7 @@ def sign_release(inputs, output, tag, run=command, lock_path=None):
                 for target, directory in directories.items():
                     archive.write(directory / "locron", target + "/locron")
             result = json.loads(run(["/usr/bin/xcrun", "notarytool", "submit", str(payload),
-                                     "--keychain-profile", PROFILE, "--keychain", keychain, "--wait", "--output-format", "json"]))
+                                     *notary_auth, "--wait", "--output-format", "json"]))
             submission = result.get("id", "")
             try:
                 if str(uuid.UUID(submission)) != submission.lower():
@@ -189,7 +257,7 @@ def sign_release(inputs, output, tag, run=command, lock_path=None):
                 raise ValueError("invalid notarization submission ID") from None
             (diagnostics / "submission.json").write_text(json.dumps({"id": submission, "status": result.get("status")}) + "\n")
             log_path = staging / "notary-log.json"
-            run(["/usr/bin/xcrun", "notarytool", "log", submission, "--keychain-profile", PROFILE, "--keychain", keychain, str(log_path)])
+            run(["/usr/bin/xcrun", "notarytool", "log", submission, *notary_auth, str(log_path)])
             log = json.loads(log_path.read_text())
             # Apple's log describes submitted public executables, never Keychain values.
             (diagnostics / "notary-log.json").write_text(json.dumps(log, indent=2) + "\n")
@@ -227,8 +295,12 @@ def main():
     args = parser.parse_args()
     require_release_environment(args.tag)
     if platform.system() != "Darwin" or platform.machine() != "arm64":
-        raise ValueError("signing requires the reviewed ARM64 Mac runner")
-    sign_release(args.inputs, args.output, args.tag)
+        raise ValueError("signing requires an ARM64 macOS runner")
+    credentials = hosted_credentials()
+    for name in SECRET_NAMES:
+        os.environ.pop(name, None)
+    sign_release(args.inputs, args.output, args.tag, credentials=credentials,
+                 credential_directory=Path(os.environ["RUNNER_TEMP"]) / "locron-macos-signing")
 
 
 if __name__ == "__main__":

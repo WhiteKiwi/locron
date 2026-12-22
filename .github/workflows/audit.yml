@@ -31,6 +31,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
+
 jobs:
   cargo-deny:
     name: cargo-deny / ${{ matrix.check }}
@@ -38,6 +42,7 @@ jobs:
     timeout-minutes: 15
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         # Split so a license or duplicate-version finding is distinguishable
         # from a security advisory at a glance in the checks list.
@@ -46,9 +51,12 @@ jobs:
           - bans licenses sources
     steps:
       - uses: actions/checkout@v7
+
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-deny
+
       - name: Record versions
         run: cargo deny --version
+
       - run: cargo deny --all-features check ${{ matrix.check }}

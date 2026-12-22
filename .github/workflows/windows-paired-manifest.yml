@@ -40,12 +40,16 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
+
       - name: Test static manifests and retained native probe contract
         run: python3 -B scripts/test-winget-paired.py
+
       - name: Test raw ZIP records and bounded complete member decoding
         run: python3 -B scripts/test-windows-zip-catalog.py
+
       - name: Test the documented paired WinGet command entrypoint
         run: python3 -B scripts/test-winget-entrypoint.py
+
       - name: Test direct manifest output recovery controls
         run: python3 -B scripts/test-winget-output.py
 
@@ -55,6 +59,7 @@ jobs:
     timeout-minutes: 5
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         include:
           - runner: windows-2025
@@ -66,11 +71,13 @@ jobs:
     env:
       EXPECTED_RUNNER_ARCH: ${{ matrix.arch }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@v7
+
       - uses: actions/setup-python@v7
         with:
           python-version: '3.14'
           architecture: ${{ matrix.python_arch }}
+
       - name: Verify the actual Windows host and Python prerequisite
         shell: python {0}
         run: |
@@ -90,9 +97,11 @@ jobs:
                             'python_version': platform.python_version(),
                             'pointer_bits': struct.calcsize('P') * 8,
                             'process_architecture': platform.machine()}, sort_keys=True))
+
       - name: Test all output recovery and actual Windows filesystem controls
         shell: cmd
         run: python -B scripts/test-winget-output.py --native-windows
+
       - name: Test the documented paired WinGet command entrypoint
         shell: cmd
         run: python -B scripts/test-winget-entrypoint.py

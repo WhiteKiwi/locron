@@ -708,7 +708,7 @@ mod registered_index_tests {
     }
 
     fn sqlite_bytes(root: &str, alias: &str) -> Vec<u8> {
-        let database = Connection::open_in_memory().unwrap();
+        let mut database = Connection::open_in_memory().unwrap();
         database
             .execute_batch(
                 "CREATE TABLE metadata(name TEXT PRIMARY KEY NOT NULL,value TEXT NOT NULL) WITHOUT ROWID;

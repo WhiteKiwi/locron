@@ -26,6 +26,13 @@ sign = load("sign-macos-release")
 assets = load("release-assets")
 smoke = load("smoke-published-updater")
 TAG = "v0.9.6"
+SIGNING_SECRETS = {
+    "MACOS_CERTIFICATE_BASE64": "AQID",
+    "MACOS_CERTIFICATE_PASSWORD": "pw",
+    "MACOS_NOTARY_KEY": "-----BEGIN PRIVATE KEY-----\nfixture\n-----END PRIVATE KEY-----",
+    "MACOS_NOTARY_KEY_ID": "ABCDE12345",
+    "MACOS_NOTARY_ISSUER": "12345678-1234-1234-1234-123456789abc",
+}
 
 
 def archive_bytes(tag, target, extra=None):
@@ -54,11 +61,25 @@ class ReleaseTests(unittest.TestCase):
             (self.inputs / f"locron-{TAG}-{target}.tar.gz").write_bytes(archive_bytes(TAG, target))
         self.failure = None
         self.calls = []
+        self.credential_directory = self.root / "locron-macos-signing"
 
     def run_tool(self, args):
         self.calls.append(args)
         if self.failure == "command":
             raise RuntimeError("fixture tool failure")
+        if args[0] == "/usr/bin/security":
+            if args[1] == "create-keychain":
+                Path(args[-1]).touch()
+                if self.failure == "create-keychain":
+                    raise RuntimeError("fixture keychain creation failure")
+            if args[1] == "import" and self.failure == "import":
+                raise RuntimeError("fixture certificate import failure")
+            if args[1] == "find-identity":
+                return f'1) {sign.IDENTITY} "Developer ID Application: Fixture"\n'
+            if args[1] == "delete-keychain":
+                if self.failure == "delete-keychain":
+                    raise RuntimeError("fixture keychain cleanup failure")
+                Path(args[-1]).unlink()
         if "lipo" in args[0]:
             return "arm64" if "aarch64" in args[-1] else "x86_64"
         if args[-1] == "--version":
@@ -78,9 +99,17 @@ class ReleaseTests(unittest.TestCase):
             return "explicit requirement satisfied"
         return ""
 
+    def sign_fixture(self, output, run=None):
+        return sign.sign_release(
+            self.inputs, output, TAG,
+            credentials=sign.hosted_credentials(SIGNING_SECRETS),
+            credential_directory=self.credential_directory,
+            run=run or self.run_tool, lock_path=self.root / "shared.lock",
+        )
+
     def test_signing_preserves_layout_bytes_and_receipt(self):
         output = self.root / "output"
-        receipt = sign.sign_release(self.inputs, output, TAG, self.run_tool, self.root / "shared.lock")
+        receipt = self.sign_fixture(output)
         self.assertEqual(receipt["team"], sign.TEAM)
         self.assertEqual(len(receipt["targets"]), 2)
         self.assertTrue((self.root / "shared.lock").exists())
@@ -89,22 +118,34 @@ class ReleaseTests(unittest.TestCase):
             self.assertEqual(result["notarized_requirement"]["requirement"], "notarized")
         submits = [call for call in self.calls if "submit" in call]
         self.assertEqual(len(submits), 1)
+        self.assertNotIn("--keychain", submits[0])
+        self.assertIn(str(self.credential_directory / "notary.p8"), submits[0])
+        self.assertFalse(self.credential_directory.exists())
         for target in sign.TARGETS:
             self.assertEqual(smoke.extracted_binary(archive_bytes(TAG, "x86_64-unknown-linux-gnu"), TAG), b"fixture executable " + TAG.encode())
             self.assertEqual(set(sign.unpack(output / f"locron-{TAG}-{target}.tar.gz", self.root, target, TAG).iterdir()),
                              {self.root / f"locron-{TAG}-{target}" / name for name in sign.FILES})
 
     def test_signing_failures_supply_no_output(self):
-        for failure in ("command", "signature", "notary", "log", "assessment"):
+        for failure in ("command", "create-keychain", "import", "signature", "notary", "log", "assessment"):
             with self.subTest(failure=failure):
                 self.failure = failure
                 output = self.root / failure
                 with self.assertRaises((ValueError, RuntimeError)):
-                    sign.sign_release(self.inputs, output, TAG, self.run_tool, self.root / "shared.lock")
+                    self.sign_fixture(output)
                 self.assertFalse(output.exists())
+                self.assertFalse(self.credential_directory.exists())
                 if failure == "assessment":
                     diagnosis = output.with_name(output.name + ".diagnostics") / "aarch64-apple-darwin-notarized.json"
                     self.assertEqual(json.loads(diagnosis.read_text())["exit_code"], 3)
+
+    def test_keychain_cleanup_failure_preserves_retry_target_only(self):
+        output = self.root / "output"
+        self.failure = "delete-keychain"
+        with self.assertRaisesRegex(RuntimeError, "fixture keychain cleanup failure"):
+            self.sign_fixture(output)
+        self.assertFalse(output.exists())
+        self.assertEqual({path.name for path in self.credential_directory.iterdir()}, {"signing.keychain-db"})
 
     def test_archive_rejects_traversal_links_and_extra_files(self):
         target = next(iter(sign.TARGETS))
@@ -132,7 +173,7 @@ class ReleaseTests(unittest.TestCase):
             sign.unpack(fixture, self.root, target, TAG)
         (self.inputs / "unexpected").write_text("x")
         with self.assertRaises(ValueError):
-            sign.sign_release(self.inputs, self.root / "output", TAG, self.run_tool)
+            self.sign_fixture(self.root / "output")
 
     def test_architecture_version_and_signature_refusals(self):
         for output in ("arm64 x86_64", "wrong"):
@@ -229,7 +270,7 @@ class ReleaseTests(unittest.TestCase):
                 return json.dumps({"id": "-" * 36, "status": "Accepted"})
             return self.run_tool(args)
         with self.assertRaises(ValueError):
-            sign.sign_release(self.inputs, self.root / "output", TAG, run, self.root / "shared.lock")
+            self.sign_fixture(self.root / "output", run)
         self.assertFalse((self.root / "output").exists())
 
     def test_smoke_full_envelope_digest_and_job_preservation(self):
@@ -262,9 +303,36 @@ class ReleaseTests(unittest.TestCase):
         smoke.smoke(TAG, self.root, fetch, execute)
         self.assertTrue(updated)
 
+    def test_hosted_signing_credentials_are_validated_without_echo(self):
+        with self.assertRaises(ValueError) as caught:
+            sign.hosted_credentials({})
+        for name in sign.SECRET_NAMES:
+            self.assertIn(name, str(caught.exception))
+        credentials = sign.hosted_credentials(SIGNING_SECRETS)
+        self.assertEqual(credentials["certificate"], b"\x01\x02\x03")
+        for missing in sign.SECRET_NAMES:
+            partial = dict(SIGNING_SECRETS, **{missing: ""})
+            with self.subTest(missing=missing), self.assertRaises(ValueError) as caught:
+                sign.hosted_credentials(partial)
+            self.assertIn(missing, str(caught.exception))
+        with self.assertRaises(ValueError):
+            sign.hosted_credentials(dict(SIGNING_SECRETS, MACOS_CERTIFICATE_BASE64="not base64!"))
+
     def test_workflow_signed_only_and_guarded(self):
         workflow = (ROOT / ".github/workflows/release.yml").read_text()
-        self.assertIn("runs-on: locron-signing-${{ github.run_id }}", workflow)
+        self.assertNotIn("locron-signing-", workflow)
+        signing = workflow.split("  sign-macos:\n", 1)[1].split("  publish-crates:\n", 1)[0]
+        self.assertNotIn("if: false", signing)
+        self.assertIn("runs-on: macos-15", signing)
+        for secret in ("MACOS_CERTIFICATE_BASE64", "MACOS_CERTIFICATE_PASSWORD", "MACOS_NOTARY_KEY",
+                       "MACOS_NOTARY_KEY_ID", "MACOS_NOTARY_ISSUER"):
+            self.assertIn(secret + ": ${{ secrets." + secret + " }}", signing)
+        cleanup = signing.split("      - name: Clean up the temporary macOS signing keychain and credentials\n", 1)[1]
+        cleanup = cleanup.split("      - name: Upload signed publication inputs\n", 1)[0]
+        self.assertIn("if: always()", cleanup)
+        self.assertIn("${RUNNER_TEMP:?}/" + self.credential_directory.name, cleanup)
+        self.assertIn('/usr/bin/security delete-keychain "$keychain"', cleanup)
+        self.assertIn('rm -rf -- "$credentials"', cleanup)
         self.assertIn("github.event_name == 'push' && github.repository == 'WhiteKiwi/locron' && startsWith(github.ref, 'refs/tags/')", workflow)
         self.assertIn("needs: [build, sign-macos]", workflow)
         publisher = workflow.split("  publish:\n", 1)[1].split("  smoke-updater:\n", 1)[0]
