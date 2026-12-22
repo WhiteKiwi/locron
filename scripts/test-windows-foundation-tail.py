@@ -240,6 +240,30 @@ class TailTests(unittest.TestCase):
         self.assertEqual(env_file.read_text(), "CARGO_TARGET_DIR=" + str(self.target) + "\n")
         self.assertEqual(tail.read_json(self.root / tail.RECEIPT), self.prepared)
 
+    def test_prepare_and_stage_use_the_enumerated_core_path_spelling(self):
+        self.core.unlink()
+        self.core = binary(self.global_target / "debug/build/locron-core/0123abcd/out/locron_core-cold.exe")
+        cargo_path = str(self.core.parent) + "/./" + self.core.name
+        self.assertNotEqual(cargo_path, str(self.core))
+        self.assertEqual(Path(cargo_path), self.core)
+        message = dict(self.message, executable=cargo_path)
+        env_file = self.root / "github-env"
+        env_file.touch()
+        self.environment["GITHUB_ENV"] = str(env_file)
+
+        with patch.dict(os.environ, self.environment), \
+                patch.object(tail, "producer", return_value=self.original), \
+                patch.object(tail, "context", return_value=self.context), \
+                patch.object(tail, "metadata", return_value=self.metadata), \
+                patch.object(tail, "command", return_value=json.dumps(message).encode()):
+            tail.prepare(self.root)
+            tail.stage(self.root)
+
+        manifest = tail.read_json(self.root / tail.UPLOAD / "windows-native-upload-manifest.json", tail.MANIFEST_CAP)
+        self.assertEqual(manifest["core_selection"]["executable"], str(self.core))
+        cold = [member for member in manifest["members"] if member["role"] == "cold_core"]
+        self.assertEqual([member["source_path"] for member in cold], [str(self.core)])
+
     def test_prepare_refuses_actual_binding_change_during_no_run(self):
         env_file = self.root / "github-env"
         env_file.touch()

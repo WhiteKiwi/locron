@@ -7845,3 +7845,11 @@ Rust 1.100.1 passed tail preparation with the new Cargo layout and ran the
 native tests. Staging the upload copies then failed with a generic ValueError.
 Commit d32e9e8 adds the fixed tail refusal detail to the error log and leaves
 artifact selection, validation, and packaging behavior intact.
+
+The latest [x64 stable foundation job](https://github.com/WhiteKiwi/locron/actions/runs/51064976359/job/157670930409)
+passed tail preparation and all native test steps. Artifact staging failed at
+`selected-core-member`. Cargo 1.100.1 logs mixed separators in the Core
+build-directory path. Preparation compares path objects but records Cargo's
+original executable string, whereas the inventory records its native path
+spelling. Staging requires exact string membership and rejected the two
+spellings of the same admitted artifact.

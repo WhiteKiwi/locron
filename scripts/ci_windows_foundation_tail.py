@@ -220,7 +220,11 @@ def prepare(root=ROOT):
     messages = [json.loads(line) for line in command(["cargo", "test", "-p", "locron-core", "--lib", "--locked", "--no-run", "--message-format=json"]).splitlines()]
     selected = core_artifact(messages, data, global_target)
     core_paths = intermediate_glob(global_target, "locron_core-*.exe")
-    require(0 < len(core_paths) < MAX_FILES and pathlib.Path(selected["executable"]) in core_paths, "cold-core-members")
+    cargo_path = pathlib.Path(selected["executable"])
+    matching_core = [path for path in core_paths if path == cargo_path]
+    require(len(matching_core) == 1 and len(core_paths) < MAX_FILES, "cold-core-members")
+    # Cargo can report mixed separators. Use the inventory's spelling in the receipt.
+    selected["executable"] = str(matching_core[0])
     cores = [executable(path, observed["host"]) for path in core_paths]
     require(bindings(original, observed["host"]) == before, "prepare-bindings-conserved")
     record = {"version": 1, "context": observed, "target": str(target), "bindings": before, "core_selection": selected, "global_core": cores}

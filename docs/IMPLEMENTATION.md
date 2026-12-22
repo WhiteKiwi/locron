@@ -6824,3 +6824,13 @@ Follow the three native foundation jobs. Check the diagnostic refusal against
 the helper's invariants and require a local regression check for any proven CI
 defect. Preserve native test coverage, bounds, and staged artifact provenance.
 Archive exact job outcomes separately from local verification.
+
+### Windows Core receipt path spelling
+
+At tail preparation, select the unique enumerated cold Core path that matches
+Cargo's executable as a native path. Store the selected member's spelling
+in the receipt so it matches the inventory, before publishing the target.
+Stage retains exact membership, file identity, digest, and path placement
+checks. Verify with a fixture exercising Cargo's mixed-separator Windows
+spelling and stage's existing rejection paths, then rerun hosted native
+foundation jobs on the published commit.
