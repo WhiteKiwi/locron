@@ -361,5 +361,6 @@ if __name__ == "__main__":
         require(len(sys.argv) == 2 and sys.argv[1] in ("prepare", "stage"), "closed-phase")
         {"prepare": prepare, "stage": stage}[sys.argv[1]]()
     except Exception as error:
-        print("windows-foundation-tail FAIL kind=" + type(error).__name__, file=sys.stderr)
+        detail = str(error) if isinstance(error, ValueError) and str(error).startswith("fixed Windows tail refusal: ") else ""
+        print("windows-foundation-tail FAIL kind=" + type(error).__name__ + (" " + detail if detail else ""), file=sys.stderr)
         sys.exit(1)
