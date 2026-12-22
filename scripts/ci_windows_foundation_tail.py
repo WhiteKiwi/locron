@@ -32,6 +32,10 @@ ROLES = (
     ("mcp", "debug/deps/mcp-*.exe"),
     ("http", "debug/deps/contract-*.exe"),
 )
+# Cargo 1.100 moved intermediate artifacts from debug/deps/<name> to
+# debug/build/<package>/<unit-hash>/out/<name>. Both layouts are accepted so the
+# pinned Rust 1.94.0 lane and the stable lane qualify the same way.
+NEW_LAYOUT = "debug/build/*/*/out/"
 
 
 def require(condition, phase):
@@ -155,6 +159,31 @@ def bindings(original, host):
     return {"production": production, "recovery": recovery, "binding": {"identity": identity, "sha256": digest, "bytes_base64": base64.b64encode(encoded).decode("ascii")}}
 
 
+def intermediate_placement(path, base):
+    """True when path is an intermediate artifact under either Cargo build-dir layout."""
+    path = pathlib.Path(path)
+    if path.parent == base / "debug/deps":
+        return True
+    try:
+        parts = path.relative_to(base / "debug/build").parts
+    except ValueError:
+        return False
+    return len(parts) == 4 and parts[2] == "out" and re.fullmatch(r"[0-9a-f]+", parts[1]) is not None
+
+
+def intermediate_glob(base, name_pattern):
+    paths = bounded_glob(base, "debug/deps/" + name_pattern) + bounded_glob(base, NEW_LAYOUT + name_pattern)
+    return sorted(path for path in paths if intermediate_placement(path, base))
+
+
+def upload_relative(path, base):
+    """Upload names keep the historical debug/deps placement for both layouts."""
+    path = pathlib.Path(path)
+    if intermediate_placement(path, base):
+        return pathlib.PurePosixPath("target/debug/deps") / path.name
+    return pathlib.PurePosixPath("target") / pathlib.PurePosixPath(path.relative_to(base).as_posix())
+
+
 def core_artifact(messages, data, global_target):
     packages = [p for p in data["packages"] if p["name"] == "locron-core"]
     require(len(packages) == 1, "one-core-package")
@@ -163,7 +192,7 @@ def core_artifact(messages, data, global_target):
     chosen = matches[0]
     require(chosen.get("fresh") is True and chosen.get("features") == [] and chosen.get("profile") == PROFILE, "fresh-default-core-profile")
     path = existing(chosen["executable"])
-    require(path.parent == global_target / "debug/deps" and path.name.startswith("locron_core-") and path.suffix == ".exe", "original-core-placement")
+    require(intermediate_placement(path, global_target) and path.name.startswith("locron_core-") and path.suffix == ".exe", "original-core-placement")
     return {key: chosen[key] for key in ("package_id", "target", "features", "profile", "executable", "fresh")}
 
 
@@ -190,7 +219,7 @@ def prepare(root=ROOT):
     require(global_target == root / "target" and global_target != target, "original-global-target")
     messages = [json.loads(line) for line in command(["cargo", "test", "-p", "locron-core", "--lib", "--locked", "--no-run", "--message-format=json"]).splitlines()]
     selected = core_artifact(messages, data, global_target)
-    core_paths = bounded_glob(global_target, "debug/deps/locron_core-*.exe")
+    core_paths = intermediate_glob(global_target, "locron_core-*.exe")
     require(0 < len(core_paths) < MAX_FILES and pathlib.Path(selected["executable"]) in core_paths, "cold-core-members")
     cores = [executable(path, observed["host"]) for path in core_paths]
     require(bindings(original, observed["host"]) == before, "prepare-bindings-conserved")
@@ -205,10 +234,12 @@ def inventory(target, cores, selected, host):
     require(sum(c["facts"]["path"] == selected for c in cores) == 1, "one-tested-cold-core")
     members = [("cold_core" if c["facts"]["path"] == selected else "untested_global_core", pathlib.Path(c["facts"]["path"]), pathlib.Path("target/debug/deps") / pathlib.Path(c["facts"]["path"]).name) for c in cores]
     for role, pattern in ROLES:
-        matches = bounded_glob(target, pattern)
+        prefix = "debug/deps/"
+        matches = bounded_glob(target, pattern) + (bounded_glob(target, NEW_LAYOUT + pattern[len(prefix):]) if pattern.startswith(prefix) else [])
+        matches = sorted(set(matches))
         require(matches, "required-upload-role-" + role)
         require(len(members) + len(matches) < MAX_FILES, "inventory-cap")
-        members.extend((role, path, pathlib.Path("target") / path.relative_to(target)) for path in matches)
+        members.extend((role, path, pathlib.Path(upload_relative(path, target))) for path in matches)
     records, seen_ids, seen_names = [], set(), set()
     for role, path, relative in members:
         observed = executable(path, host)
@@ -302,7 +333,7 @@ def stage(root=ROOT):
     require(selected["executable"] in [core["facts"]["path"] for core in prepared["global_core"]], "selected-core-member")
     for core in prepared["global_core"]:
         path = pathlib.Path(core["facts"]["path"])
-        require(path.parent == root / "target/debug/deps" and path.name.startswith("locron_core-") and path.suffix == ".exe", "prepared-core-placement")
+        require(intermediate_placement(path, root / "target") and path.name.startswith("locron_core-") and path.suffix == ".exe", "prepared-core-placement")
         require(executable(core["facts"]["path"], observed["host"]) == core, "cold-core-conserved")
     records = inventory(target, prepared["global_core"], selected["executable"], observed["host"])
     data = evidence(root)

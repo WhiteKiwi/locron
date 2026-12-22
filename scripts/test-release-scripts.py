@@ -262,10 +262,30 @@ class ReleaseTests(unittest.TestCase):
         smoke.smoke(TAG, self.root, fetch, execute)
         self.assertTrue(updated)
 
+    def test_hosted_signing_credentials_are_validated_without_echo(self):
+        self.assertIsNone(sign.hosted_credentials({}))
+        full = {"MACOS_CERTIFICATE_BASE64": "AQID", "MACOS_CERTIFICATE_PASSWORD": "pw",
+                "MACOS_NOTARY_KEY": "-----BEGIN PRIVATE KEY-----\nfixture\n-----END PRIVATE KEY-----",
+                "MACOS_NOTARY_KEY_ID": "ABCDE12345", "MACOS_NOTARY_ISSUER": "12345678-1234-1234-1234-123456789abc"}
+        credentials = sign.hosted_credentials(full)
+        self.assertEqual(credentials["certificate"], b"\x01\x02\x03")
+        for missing in sign.SECRET_NAMES:
+            partial = dict(full, **{missing: ""})
+            with self.subTest(missing=missing), self.assertRaises(ValueError) as caught:
+                sign.hosted_credentials(partial)
+            self.assertIn(missing, str(caught.exception))
+        with self.assertRaises(ValueError):
+            sign.hosted_credentials(dict(full, MACOS_CERTIFICATE_BASE64="not base64!"))
+
     def test_workflow_signed_only_and_guarded(self):
         workflow = (ROOT / ".github/workflows/release.yml").read_text()
         self.assertNotIn("locron-signing-", workflow)
-        self.assertIn("if: false", workflow.split("  sign-macos:\n", 1)[1].split("  publish-crates:\n", 1)[0])
+        signing = workflow.split("  sign-macos:\n", 1)[1].split("  publish-crates:\n", 1)[0]
+        self.assertNotIn("if: false", signing)
+        self.assertIn("runs-on: macos-15", signing)
+        for secret in ("MACOS_CERTIFICATE_BASE64", "MACOS_CERTIFICATE_PASSWORD", "MACOS_NOTARY_KEY",
+                       "MACOS_NOTARY_KEY_ID", "MACOS_NOTARY_ISSUER"):
+            self.assertIn(secret + ": ${{ secrets." + secret + " }}", signing)
         self.assertIn("github.event_name == 'push' && github.repository == 'WhiteKiwi/locron' && startsWith(github.ref, 'refs/tags/')", workflow)
         self.assertIn("needs: [build, sign-macos]", workflow)
         publisher = workflow.split("  publish:\n", 1)[1].split("  smoke-updater:\n", 1)[0]

@@ -3135,12 +3135,13 @@ as existing fake-port order and machine envelopes; do not execute real-manager t
 
 The existing release build jobs remain hosted and produce unsigned internal archives. Add a
 tag-only macOS signing job after those builds, restricted to the exact repository and a release
-tag. It selects a release-specific foreground ephemeral runner on the maintainer's Mac; it is
-not a persistent runner service and accepts one reviewed job before de-registration. The parent
-publication session owns registration, exact-run observation, and cleanup. Do not expose this
-runner to PR or arbitrary-branch work. Use only `locron-signing-${{ github.run_id }}` as the runner selector, with
-`--no-default-labels` on the one-job runner. Private signing material remains in the existing login Keychain, and its search list,
-ACLs, defaults, and contents remain unchanged.
+tag. It runs on a GitHub-hosted ARM64 macOS runner (`macos-15`). The former
+release-specific foreground ephemeral runner on the maintainer's Mac (`locron-signing-${{ github.run_id }}`) is
+retired and is no longer registered or selected. Do not expose signing credentials to PR or arbitrary-branch work.
+The Developer ID certificate is imported from repository secrets (`MACOS_CERTIFICATE_BASE64`,
+`MACOS_CERTIFICATE_PASSWORD`) into a temporary keychain for the job, and notarization authenticates with the
+App Store Connect API key secrets (`MACOS_NOTARY_KEY`, `MACOS_NOTARY_KEY_ID`, `MACOS_NOTARY_ISSUER`).
+The temporary keychain and credential files are deleted after the job's signing step; missing secrets fail closed.
 
 A standard-library signing helper validates exactly the two expected Mac archive layouts,
 rejects traversal/symlink/unexpected members, verifies architecture and version, and stages copies
@@ -3150,8 +3151,8 @@ protocol. Sign both executables with the existing exact Developer ID Application
 `--timestamp`, `--options runtime`, and stable identifier `dev.locron.cli`. Verify strict signatures,
 expected team `4H4Z446LHS`, identity, timestamp, runtime flag, and executable architecture.
 
-Submit a ZIP containing both signed binaries with the existing `c6s-notary` login-Keychain
-profile, require accepted status, and inspect its log for issues. Bare executable tickets and ZIP
+Submit a ZIP containing both signed binaries with the App Store Connect API key
+from secrets, require accepted status, and inspect its log for issues. Bare executable tickets and ZIP
 files cannot be stapled; validate the online `notarized` code requirement with
 `codesign --check-notarization` after acceptance and document this limit. Repack the original archive layouts with the final signed binary bytes, README/licenses,
 and correct executable mode. Stage all outputs before replacing the output directory's files;

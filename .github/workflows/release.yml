@@ -113,10 +113,10 @@ jobs:
   sign-macos:
     name: Sign and notarize macOS archives
     needs: build
-    # The Mac self-hosted signing runner was retired, so this job is disabled.
-    # Downstream publication still depends on it, so unsigned macOS archives are not published.
-    if: false
-    runs-on: ubuntu-24.04
+    if: github.event_name == 'push' && github.repository == 'WhiteKiwi/locron' && startsWith(github.ref, 'refs/tags/')
+    # The Mac self-hosted signing runner was retired. Sign on GitHub-hosted ARM64 macOS with
+    # credentials injected from repository secrets into a temporary keychain.
+    runs-on: macos-15
     timeout-minutes: 60
     permissions:
       contents: read
@@ -131,6 +131,12 @@ jobs:
           merge-multiple: true
 
       - name: Sign, notarize and verify final code requirements
+        env:
+          MACOS_CERTIFICATE_BASE64: ${{ secrets.MACOS_CERTIFICATE_BASE64 }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          MACOS_NOTARY_KEY: ${{ secrets.MACOS_NOTARY_KEY }}
+          MACOS_NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
+          MACOS_NOTARY_ISSUER: ${{ secrets.MACOS_NOTARY_ISSUER }}
         run: python3 -B scripts/sign-macos-release.py "$GITHUB_REF_NAME" unsigned-macos signed-macos
 
       - name: Upload signed publication inputs
