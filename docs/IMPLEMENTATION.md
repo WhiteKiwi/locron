@@ -6883,3 +6883,48 @@ or cancellation as qualification. Observe ordinary subsequent runs for
 cache/queue or failure regression; revert this one scheduling setting if
 contention or isolation regresses. No repeated run solely to improve a sample.
 The Windows support acceptance in issue #31 stays separate and unchanged.
+
+## Bounded portable test matrix concurrency (2026-12-27)
+
+The product specification remains unchanged. After PR #204, the actual
+[successful main CI run](https://github.com/WhiteKiwi/locron/actions/runs/51949162359)
+completed in 51m53s. The five portable test legs were sequential:
+
+| Portable test leg | Actual job duration |
+| --- | ---: |
+| Linux stable | 391s |
+| Linux ARM64 stable | 659s |
+| macOS Intel stable | 1125s |
+| macOS ARM64 stable | 549s |
+| Linux MSRV | 373s |
+
+Each began within a few seconds of the preceding leg. The existing two-way
+Windows foundation matrix and dependent lint ended at approximately 42m31s.
+This makes the portable matrix the observed critical path, not duplicate
+test coverage. A fixed-duration two-slot schedule for the portable matrix
+would take approximately 26m21s, making the unchanged Windows chain the
+estimated floor. The resulting potential whole-run improvement is about
+9m22s; this is a scheduling estimate and not measured improvement.
+
+Change only the portable test matrix's max-parallel from one to two. Existing
+standard hosted jobs run on independent VMs. Preserve every existing target,
+toolchain, job-local artifact and cache identity, native and MSRV test,
+timeouts, test worker limits, windows foundation bound, dependent lint,
+PR144 and recovery provenance, packaging and security gates. Do not introduce
+new CI jobs, runners, release dispatch or shared mutable test state.
+
+1. Confirm scope and the baseline in the relevant maintainer issue.
+   Verify: exact main and completed run above, existing five portable legs,
+   Windows foundation bound two, and no product behavior change.
+2. In a separate development sub-session change only the portable scheduling
+   setting, preserving the independent job semantics.
+   Verify: semantic YAML comparison differs only at
+   `jobs.test.strategy.max-parallel`; all other matrix/job/step/artifact
+   definitions remain unchanged.
+3. Run ordinary PR CI and compare outcomes with the baseline.
+   Verify: all five portable legs, existing Windows foundation and lint,
+   other required gates and expected exploratory skips retain their roles.
+   Capture actual durations and queueing; compare the critical path and
+   preserve exact artifact identities. No release is dispatched. Revert the
+   single setting if contention or a reproducible regression invalidates
+   the scheduling assumption.
