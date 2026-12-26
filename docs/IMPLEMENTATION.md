@@ -6834,3 +6834,52 @@ Stage retains exact membership, file identity, digest, and path placement
 checks. Verify with a fixture exercising Cargo's mixed-separator Windows
 spelling and stage's existing rejection paths, then rerun hosted native
 foundation jobs on the published commit.
+
+## Bounded Windows foundation matrix concurrency (2026-12-26)
+
+Owner-approved CI scheduling optimization, not a Windows-support or product-scope
+change. [PR #198](https://github.com/WhiteKiwi/locron/pull/198) introduced
+`max-parallel: 1` for conservative initial CI matrix limits. The current guidance
+permits measured expansion after checking execution time and isolation.
+
+Two actual successful baseline CI runs use the same three native foundation
+legs and dependent lint gate:
+
+| Run | Overall | Windows stable x64 | Windows stable ARM64 | Windows x64 MSRV | Dependent lint |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [51624624408](https://github.com/WhiteKiwi/locron/actions/runs/51624624408) | 84m05s | 26m04s | 31m51s | 24m22s | 1m37s |
+| [51097684540](https://github.com/WhiteKiwi/locron/actions/runs/51097684540) | 90m30s | 31m03s | 30m36s | 24m41s | 3m55s |
+
+In both runs each foundation leg began within seconds of the preceding leg's
+completion. The long critical path is deliberate matrix serialization rather
+than a long unassigned-runner queue. For the first observed baseline, a
+two-slot schedule would leave the serial Linux/macOS matrix as an approximately
+56-minute critical path, absent different queues or execution times. This is
+a scheduling estimate, not a measured improvement.
+
+Change only the Windows foundation matrix to `max-parallel: 2`. Keep all three
+matrix legs, toolchains, timeouts, exact native/fixture/artifact custody,
+in-job test-worker limits, required dependent lint, and every other matrix
+unchanged. Do not add, reroute or purchase any runner: the existing public
+repository `windows-2025` and `windows-11-arm` standard hosted runner labels use
+independent job VMs; see [GitHub hosted runner reference](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)
+and [Actions limits](https://docs.github.com/en/actions/reference/limits).
+No release is dispatched by this source change.
+
+Each foundation job uses its own checkout, local state/target directories and
+native service fixtures; the existing uploaded artifact names incorporate
+platform and Rust version. The pinned Rust-cache action separates cache
+identity by compiler release/host/hash, with saves restricted to main. Preserve
+these identities and the existing producer/consumer receipts; do not share
+live test state, binaries or broaden cache custody. Only one additional
+foundation slot may be active. Other matrices and within-job concurrency
+remain as before. Runner queueing is still possible under account limits.
+
+Verify the exact PR in ordinary CI: all three existing foundation legs,
+dependent lint, other existing jobs and named artifact/receipt roles succeed.
+Compare actual job start/finish offsets, overall critical path and summed
+job duration with the above baselines; do not count unexpected skip, timeout
+or cancellation as qualification. Observe ordinary subsequent runs for
+cache/queue or failure regression; revert this one scheduling setting if
+contention or isolation regresses. No repeated run solely to improve a sample.
+The Windows support acceptance in issue #31 stays separate and unchanged.
