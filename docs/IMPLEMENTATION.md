@@ -6928,3 +6928,52 @@ new CI jobs, runners, release dispatch or shared mutable test state.
    preserve exact artifact identities. No release is dispatched. Revert the
    single setting if contention or a reproducible regression invalidates
    the scheduling assumption.
+
+## Full independent Windows foundation matrix scheduling (2026-12-27)
+
+The frozen product specification, platform support, Windows acceptance and
+release rules are unchanged. The measured #206 portable scheduling change
+moved the critical path back to Windows foundation and dependent lint.
+[Signed main run 52008601549](https://github.com/WhiteKiwi/locron/actions/runs/52008601549)
+completed in 46m32s (previous main 51m53s). The five portable test jobs
+completed by 27m03s. The Windows foundation actual job durations were:
+
+| Native row | Runtime | Start offset from first Windows row |
+| --- | ---: | ---: |
+| x64 stable | 19m59s | 0s |
+| ARM64 stable | 29m21s | 0s |
+| x64 MSRV | 24m45s | 20m01s |
+
+The final lint took 1m40s. A third independent slot would remove the
+observed MSRV scheduling delay. At fixed observed job durations with no
+added queueing, the estimated end is 31m03s, about 15m29s faster. This is
+an estimate, not a measured PR result. The old two-slot bound was a
+deliberate controlled first expansion, and the portable matrix is no
+longer the critical path.
+
+Change only `jobs.windows-foundation.strategy.max-parallel` from 2 to 3.
+The existing standard hosted runner labels create independent native VMs;
+[official Actions limits](https://docs.github.com/en/actions/reference/limits)
+list at least 20 total concurrent standard jobs for Free plans, and the
+[hosted runner reference](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)
+documents standard public-repository runners. This does not guarantee the
+platform has immediate capacity. Keep all three native rows, compiler
+identities, per-job fixtures and target namespaces, historical PR144 and
+production/recovery artifact provenance, run evidence, cache identities,
+native tests, timeouts and dependent lint. Keep the two-slot portable
+matrix and every packaging, audit, release and exploratory rule unchanged.
+No new runner, cost, artifact sharing or test removal.
+
+1. Record measured scheduling and review this narrow plan before coding.
+   Verify: exact signed base f222c34f and successful run 52008601549;
+   independent matrix legs and current plan's isolation remain intact.
+2. In a separate development sub-session change the one scheduling value.
+   Verify: workflow byte-for-byte identity after reversing that value; no
+   product code or test change, no different runner labels or cache keys.
+3. Run ordinary PR CI and compare actual job offsets, duration, overall
+   completion, aggregate job time and every existing required outcome.
+   Verify: all original native/portable jobs, package/receipt roles and
+   dependent lint pass; only expected exploratory jobs skip. Retain any
+   failure rather than rerunning for a better sample. Revert just the
+   scheduling value if actual repeatable contention invalidates the
+   improvement. No release or deployment is dispatched.
