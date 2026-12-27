@@ -21,8 +21,52 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  scope:
+    if: github.event_name == 'pull_request'
+    name: Classify exact merged PR tree
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      docs: ${{ steps.select.outputs.docs }}
+      frontend: ${{ steps.select.outputs.frontend }}
+      linux: ${{ steps.select.outputs.linux }}
+      windows: ${{ steps.select.outputs.windows }}
+      msrv: ${{ steps.select.outputs.msrv }}
+      full: ${{ steps.select.outputs.full }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify merged tree identity and classify changed paths
+        id: select
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$BASE"
+          test "$(git rev-parse HEAD^2)" = "$HEAD"
+          git diff --no-renames --name-only -z "$BASE" HEAD > "$RUNNER_TEMP/pr-fast-paths"
+          python3 -B scripts/pr-fast-policy.py classify "$RUNNER_TEMP/pr-fast-paths" >> "$GITHUB_OUTPUT"
+          python3 -B scripts/test-pr-fast-policy.py
+
+  fast:
+    name: PR fast checks
+    needs: scope
+    if: github.event_name == 'pull_request'
+    uses: ./.github/workflows/pr-fast.yml
+    with:
+      docs: ${{ needs.scope.outputs.docs }}
+      frontend: ${{ needs.scope.outputs.frontend }}
+      linux: ${{ needs.scope.outputs.linux }}
+      windows: ${{ needs.scope.outputs.windows }}
+      msrv: ${{ needs.scope.outputs.msrv }}
+
   frontend:
-    if: ${{ github.event_name != 'workflow_dispatch' || !inputs.full_windows }}
+    needs: scope
+    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || !inputs.full_windows) && (github.event_name != 'pull_request' || (needs.scope.result == 'success' && needs.scope.outputs.full == 'true')) }}
     name: Dashboard frontend / Node 24.21.0
     timeout-minutes: 15
     runs-on: ubuntu-24.04
@@ -53,7 +97,8 @@ jobs:
           test -z "$(git ls-files --others -- dist)"
 
   windows-foundation:
-    if: ${{ github.event_name != 'workflow_dispatch' || !inputs.full_windows }}
+    needs: scope
+    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || !inputs.full_windows) && (github.event_name != 'pull_request' || (needs.scope.result == 'success' && needs.scope.outputs.full == 'true')) }}
     name: Windows foundation / ${{ matrix.platform }} / Rust ${{ matrix.rust }}
     timeout-minutes: 35
     strategy:
@@ -1409,8 +1454,8 @@ jobs:
           path: prune-qualification/
 
   windows-lint-foundation:
-    needs: windows-foundation
-    if: ${{ always() && (github.event_name != 'workflow_dispatch' || !inputs.full_windows) }}
+    needs: [scope, windows-foundation]
+    if: ${{ always() && (github.event_name != 'workflow_dispatch' || !inputs.full_windows) && (github.event_name != 'pull_request' || (needs.scope.result == 'success' && needs.scope.outputs.full == 'true')) }}
     name: Windows lint foundation / Rust 1.98.0
     timeout-minutes: 35
     runs-on: windows-2025
@@ -2060,7 +2105,8 @@ jobs:
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
   test:
-    if: ${{ github.event_name != 'workflow_dispatch' || !inputs.full_windows }}
+    needs: scope
+    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || !inputs.full_windows) && (github.event_name != 'pull_request' || (needs.scope.result == 'success' && needs.scope.outputs.full == 'true')) }}
     name: ${{ matrix.runner.platform }} / Rust ${{ matrix.rust }}
     timeout-minutes: 30
     env:
@@ -3108,7 +3154,8 @@ jobs:
           path: prune-qualification/
 
   lint:
-    if: ${{ github.event_name != 'workflow_dispatch' || !inputs.full_windows }}
+    needs: scope
+    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || !inputs.full_windows) && (github.event_name != 'pull_request' || (needs.scope.result == 'success' && needs.scope.outputs.full == 'true')) }}
     name: Lint / ${{ matrix.runner.platform }} / Rust ${{ matrix.rust }}
     timeout-minutes: 30
     env:
@@ -3152,7 +3199,8 @@ jobs:
         run: bash scripts/check-dependency-direction.sh
 
   windows-package:
-    if: ${{ github.event_name != 'workflow_dispatch' || !inputs.full_windows }}
+    needs: scope
+    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || !inputs.full_windows) && (github.event_name != 'pull_request' || (needs.scope.result == 'success' && needs.scope.outputs.full == 'true')) }}
     name: Windows package / ${{ matrix.target }}
     timeout-minutes: 45
     strategy:
@@ -3300,7 +3348,8 @@ jobs:
 
   windows-paired-evidence:
     name: Windows paired package coherence
-    needs: windows-package
+    needs: [scope, windows-package]
+    if: ${{ !cancelled() && needs.windows-package.result == 'success' && (github.event_name != 'pull_request' || (needs.scope.result == 'success' && needs.scope.outputs.full == 'true')) }}
     timeout-minutes: 10
     runs-on: ubuntu-24.04
     permissions:
@@ -3327,7 +3376,8 @@ jobs:
             --run-attempt "$GITHUB_RUN_ATTEMPT"
 
   installer:
-    if: ${{ github.event_name != 'workflow_dispatch' || !inputs.full_windows }}
+    needs: scope
+    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || !inputs.full_windows) && (github.event_name != 'pull_request' || (needs.scope.result == 'success' && needs.scope.outputs.full == 'true')) }}
     name: Installer / ubuntu-latest
     timeout-minutes: 10
     runs-on: ubuntu-latest
@@ -3420,7 +3470,8 @@ jobs:
           "$PWD/test-bin/locron" -V
 
   source-package:
-    if: ${{ github.event_name != 'workflow_dispatch' || !inputs.full_windows }}
+    needs: scope
+    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || !inputs.full_windows) && (github.event_name != 'pull_request' || (needs.scope.result == 'success' && needs.scope.outputs.full == 'true')) }}
     name: Source packages / Rust 1.94.0
     timeout-minutes: 30
     runs-on: ubuntu-24.04
@@ -3475,3 +3526,22 @@ jobs:
 
       - name: Rehearse workspace publication
         run: cargo publish --workspace --dry-run --locked
+
+  pr-required:
+    name: PR fast required
+    needs: [scope, fast, frontend, windows-foundation, windows-lint-foundation, test, lint, windows-package, windows-paired-evidence, installer, source-package, windows-full-test, windows-full-clippy]
+    if: ${{ always() && github.event_name == 'pull_request' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Require fast and any selected full jobs, with only expected skips
+        env:
+          SELECTION: ${{ toJSON(needs.scope.outputs) }}
+          RESULTS: >-
+            {"scope":"${{ needs.scope.result }}","fast":"${{ needs.fast.result }}","frontend":"${{ needs.frontend.result }}","windows-foundation":"${{ needs.windows-foundation.result }}","windows-lint-foundation":"${{ needs.windows-lint-foundation.result }}","test":"${{ needs.test.result }}","lint":"${{ needs.lint.result }}","windows-package":"${{ needs.windows-package.result }}","windows-paired-evidence":"${{ needs.windows-paired-evidence.result }}","installer":"${{ needs.installer.result }}","source-package":"${{ needs.source-package.result }}","windows-full-test":"${{ needs.windows-full-test.result }}","windows-full-clippy":"${{ needs.windows-full-clippy.result }}"}
+        run: |
+          set -euo pipefail
+          python3 -B scripts/pr-fast-policy.py verify-required "$SELECTION" "$RESULTS"

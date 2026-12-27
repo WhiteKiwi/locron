@@ -6977,3 +6977,16 @@ No new runner, cost, artifact sharing or test removal.
    failure rather than rerunning for a better sample. Revert just the
    scheduling value if actual repeatable contention invalidates the
    improvement. No release or deployment is dispatched.
+
+## Two-tier PR and release CI (2026-12-27)
+
+The owner approved separating ordinary PR feedback from full exact-main and
+release qualification. No product behavior, supported platform, or release
+artifact provenance changes. The existing complete suite remains authoritative
+for main and release. Never substitute historical or cached executable identity
+for the current native qualification. Required check policy is a separate
+repository-administration change, after both the new fast check and complete
+qualification are observed green. Do not change repository settings from CI.
+
+The [measured plan](planning/PR_FAST_CI_2026-12-27.md) records the fast gate,
+conservative path classes, complete main/release gate, and actual baseline.
