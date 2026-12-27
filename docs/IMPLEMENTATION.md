@@ -6990,3 +6990,8 @@ qualification are observed green. Do not change repository settings from CI.
 
 The [measured plan](planning/PR_FAST_CI_2026-12-27.md) records the fast gate,
 conservative path classes, complete main/release gate, and actual baseline.
+
+
+## Defer Windows platform support — 2026-12-27
+
+Follow `planning/DEFER_WINDOWS_SUPPORT_2026-12-27.md` under the current SPEC amendment. Remove Windows jobs, selection inventory and future artifacts from active CI/release, preserve all macOS/Linux job bodies, platforms, exact-source qualification and publication safety, align installation/support docs and keep historical releases/records unchanged. Retained Windows-only source is dormant and unsupported, not a release obligation. Parent plan/issue review precedes separate development and actual non-Windows qualification; required status transition is separately reviewed to remove only the retired platform context, not to bypass failures.

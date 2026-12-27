@@ -86,7 +86,7 @@ The first program milestone is complete when all of the following can be observe
 
 ## In Scope
 
-- Per-user operation on macOS and Linux, with Windows 11 added by the Windows support amendment.
+- Supported per-user operation is macOS and Linux only. Windows support is deferred until a separately approved future milestone.
 - One local machine and one user account per scheduler instance.
 - Calendar schedules using standard five-field cron expressions.
 - Fixed intervals with second-level duration units.
@@ -546,6 +546,8 @@ Observable completion criteria:
 
 ## Windows 11 support amendment (2026-10-02)
 
+**Historical superseded scope (2026-12-27):** Windows support is deferred. This amendment and subsequent Windows-specific qualification records are preserved as history, not active launch or CI/release requirements.
+
 The next platform milestone adds native Windows 11 x64 and ARM64 per-user operation alongside
 the existing macOS/Linux product. This amendment defines planned completion criteria; Windows
 is advertised as supported only after the reviewed implementation, native CI, distribution and
@@ -852,3 +854,8 @@ effective and correct any confirmed failure without weakening their test coverag
 Tagged macOS publication must require successful hosted signing and notarization,
 and signing credentials must be cleaned up when signing fails. Current release
 instructions must describe the hosted process.
+
+
+## Supported platform scope (2026-12-27)
+
+The product supports macOS and Linux only. Windows is not an available, qualified or promised distribution platform. Do not build, test, package, sign, publish or advertise Windows as part of ordinary CI or release. Prior source/history and immutable released artifacts remain preserved; no Windows release or support is implied by retained conditional implementation. A future Windows milestone requires an explicit product decision and new native qualification. Current non-Windows behavior, supported architectures, validation and immutable release guarantees remain unchanged.
