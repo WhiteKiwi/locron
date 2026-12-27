@@ -1,0 +1,119 @@
+name: Locron Guard-A feature graph diagnostic (one-shot branch only)
+
+on:
+  push:
+    branches:
+      - diagnostic/guard-a-features-f222c34f
+    paths:
+      - .github/workflows/guard-a-features-diagnostic.yml
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    if: ${{ github.repository == 'WhiteKiwi/locron' && github.ref == 'refs/heads/diagnostic/guard-a-features-f222c34f' }}
+    name: Guard-A feature graph / ${{ matrix.platform }} / Rust ${{ matrix.rust }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        include:
+          - platform: x86_64-pc-windows-msvc
+            os: windows-2025
+            rust: 1.101.0
+          - platform: aarch64-pc-windows-msvc
+            os: windows-11-arm
+            rust: 1.101.0
+          - platform: x86_64-pc-windows-msvc
+            os: windows-2025
+            rust: 1.94.0
+    runs-on: ${{ matrix.os }}
+    env:
+      RUSTUP_TOOLCHAIN: ${{ matrix.rust }}
+      EXPECTED_HOST: ${{ matrix.platform }}
+      EXPECTED_SOURCE: f222c34fc219450378072931931d50643d46c3a5
+      CARGO_TERM_COLOR: never
+      CARGO_NET_RETRY: 0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: f222c34fc219450378072931931d50643d46c3a5
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
+        with:
+          toolchain: ${{ matrix.rust }}
+      - name: Compare locked native feature trees (no compilation)
+        shell: bash
+        run: |
+          python - <<'PY'
+          import difflib, hashlib, os, re, subprocess, sys, time
+
+          CAP = 8 * 1024 * 1024
+
+          def run(argv, timeout):
+              start = time.monotonic()
+              p = subprocess.run(argv, check=True, stdout=subprocess.PIPE,
+                                 stderr=subprocess.PIPE, timeout=timeout)
+              if len(p.stdout) > CAP or len(p.stderr) > CAP:
+                  raise ValueError("diagnostic output cap")
+              return p.stdout.decode("utf-8", "strict"), time.monotonic() - start
+
+          head, _ = run(["git", "rev-parse", "HEAD"], 10)
+          if head.strip() != os.environ["EXPECTED_SOURCE"]:
+              raise ValueError("exact source mismatch")
+          compiler, _ = run(["rustc", "-vV"], 20)
+          hosts = re.findall(r"^host: (.+)$", compiler, re.MULTILINE)
+          if hosts != [os.environ["EXPECTED_HOST"]]:
+              raise ValueError("native host mismatch")
+          if not compiler.startswith('rustc ' + os.environ['RUSTUP_TOOLCHAIN'] + ' '):
+              raise ValueError('compiler release mismatch')
+          print(compiler.rstrip())
+          cargo, _ = run(["cargo", "--version"], 20)
+          print(cargo.rstrip())
+
+          # Preserve the implicit native host semantics of the existing build.
+          common = ["cargo", "tree", "--locked", "--edges", "normal,build,dev",
+                    "--no-dedupe", "--prefix", "depth", "--charset", "ascii",
+                    "--format", "{p}|{f}"]
+          original, elapsed = run(common + ["-p", "locron-store", "-p",
+                                "locron-engine", "-p", "locron-server"], 240)
+          selected, elapsed2 = run(common + ["--offline", "-p", "locron-store"], 60)
+          print("original_seconds=%.3f store_only_seconds=%.3f" % (elapsed, elapsed2))
+
+          def roots(text):
+              # Contract is observed, not inferred: require unambiguous
+              # depth-zero package roots and preserve all lines in each tree.
+              blocks = {}
+              current = None
+              for line in text.splitlines():
+                  m = re.match(r"^0\s*(locron-(?:store|engine|server))\s+v", line)
+                  if m:
+                      current = m.group(1)
+                      if current in blocks:
+                          raise ValueError("duplicate dependency root")
+                      blocks[current] = [line]
+                  elif line.strip():
+                      if current is None or re.match(r"^0\s*\S", line):
+                          raise ValueError("unknown dependency root or format")
+                      blocks[current].append(line)
+              return blocks
+
+          full = roots(original)
+          only = roots(selected)
+          if set(full) != {"locron-store", "locron-engine", "locron-server"} or set(only) != {"locron-store"}:
+              raise ValueError("unexpected root inventory")
+          a, b = full["locron-store"], only["locron-store"]
+          sha = lambda lines: hashlib.sha256(("\n".join(lines) + "\n").encode()).hexdigest()
+          print("store_subtree_original_lines=%d sha256=%s" % (len(a), sha(a)))
+          print("store_subtree_selected_lines=%d sha256=%s" % (len(b), sha(b)))
+          if a == b:
+              print("CARGO_TREE_MATCH (necessary only, not exact compilation equivalence)")
+          else:
+              print("CARGO_TREE_MISMATCH (HOLD selector change)")
+              # Packages and features are public source metadata. Remove
+              # checkout paths from the bounded sample.
+              for line in list(difflib.unified_diff(a, b, n=0))[:40]:
+                  print(re.sub(r"\s+\([^)]*\)(?=\|)", "", line))
+          PY
