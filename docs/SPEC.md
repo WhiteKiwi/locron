@@ -33,7 +33,7 @@ platform support or release scope. Completed task history remains completed.
 
 ## Goal
 
-Build a local-first job scheduler that lets one user register, inspect, run, and manage scheduled work consistently on macOS, Linux and the planned Windows 11 platform.
+Build a local-first job scheduler that lets one user register, inspect, run, and manage scheduled work consistently on macOS and Linux. Windows support is deferred until a separately approved future milestone.
 
 The product should retain the simplicity of cron while making execution behavior observable and explicit. A user should be able to understand what was scheduled, when it was expected to run, whether it actually ran, and why it did not run without consulting operating-system-specific scheduler files or logs.
 

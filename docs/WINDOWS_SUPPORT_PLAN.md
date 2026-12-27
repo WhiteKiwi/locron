@@ -1,5 +1,10 @@
 # Windows Support Plan
 
+> **Deferred / historical (2026-12-27).** Windows is not a supported Locron platform.
+> The proposed distribution and native acceptance below are inactive and must not be
+> executed or represented as a current release process until a separate owner-approved
+> milestone reinstates them. See [current release policy](RELEASE.md).
+
 ## Status
 
 **Proposal only.** This document describes the recommended path to make Windows an officially

@@ -4,11 +4,8 @@ import json
 from pathlib import PurePosixPath
 
 FRONT = 'crates/locron-server/frontend/'
-CHECKS = ('docs', 'frontend', 'linux', 'windows', 'msrv')
-FULL_JOBS = ('frontend', 'windows-foundation', 'windows-lint-foundation', 'test', 'lint',
-             'windows-package', 'windows-paired-evidence', 'installer', 'source-package')
-EXPLORATORY = ('windows-full-test', 'windows-full-clippy')
-POLICY_DOCS = {'docs/RELEASE.md', 'docs/planning/PR_FAST_CI_2026-12-27.md'}
+CHECKS = ('docs', 'frontend', 'linux', 'msrv')
+POLICY_DOCS = {'docs/RELEASE.md', 'docs/planning/PR_FAST_CI_2026-12-27.md', 'docs/planning/DEFER_WINDOWS_SUPPORT_2026-12-27.md'}
 
 
 def classify(paths):
@@ -27,28 +24,19 @@ def classify(paths):
         return {'docs'}
     if paths and all(map(frontend, paths)):
         return {'frontend'}
-    selected = {'linux', 'windows', 'frontend'}
+    selected = {'linux', 'frontend'}
     if not paths or not all(docs(p) or frontend(p) or rust(p) for p in paths):
-        selected.add('msrv')
+        selected.update(('docs', 'msrv'))
     return selected
 
 
 def validate_required(selection, results):
-    if set(selection) != set(CHECKS) | {'full'} or set(results) != {'scope', 'fast', *FULL_JOBS, *EXPLORATORY}:
+    if set(selection) != set(CHECKS) or set(results) != {'scope', 'fast', 'full-qualification'}:
         raise ValueError('unexpected caller check inventory')
-    full = selection['full']
-    fast = {name: selection[name] for name in CHECKS}
-    if (any(value not in ('true', 'false') for value in fast.values()) or
-            'true' not in fast.values() or full not in ('true', 'false') or
-            full != fast['msrv']):
+    if any(value not in ('true', 'false') for value in selection.values()) or 'true' not in selection.values():
         raise ValueError('invalid caller selection')
-    if results['scope'] != 'success' or results['fast'] != 'success':
+    if results['scope'] != 'success' or results['fast'] != 'success' or results['full-qualification'] != 'skipped':
         raise ValueError('required classification or fast workflow failed')
-    for name in FULL_JOBS:
-        if results[name] != ('success' if full == 'true' else 'skipped'):
-            raise ValueError(f'Unexpected result for {name}')
-    if any(results[name] != 'skipped' for name in EXPLORATORY):
-        raise ValueError('unexpected exploratory job result')
 
 
 def validate(selection, results):
@@ -79,10 +67,9 @@ def main():
         selected = classify([p.decode('utf-8', errors='surrogateescape') for p in raw.split(b'\0') if p])
         for name in CHECKS:
             print(f'{name}={str(name in selected).lower()}')
-        print(f'full={str("msrv" in selected).lower()}')
     elif args.command == 'verify-required':
         validate_required(json.loads(args.selection), json.loads(args.results))
-        print('Required fast and selected full CI succeeded.')
+        print('Required selected fast CI succeeded.')
     else:
         validate(json.loads(args.selection), json.loads(args.results))
         print('All selected PR fast checks passed; other checks were not selected.')

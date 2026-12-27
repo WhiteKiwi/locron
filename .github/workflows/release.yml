@@ -1,41 +1,45 @@
 name: Release
 
 on:
-  push:
-    tags:
-      - 'v*.*.*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
-  full-main-qualification:
-    name: Require full main CI on the release commit
+  identity:
+    name: Verify exact manually selected release tag
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    permissions:
-      contents: read
-      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
-      - name: Check exact latest main CI run and attempt
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: 1.94.0
+      - name: Verify canonical repository, tag, commit and main ancestry
         run: |
           set -euo pipefail
+          sh scripts/check-release-tag.sh
           sha=$(git rev-parse HEAD)
-          test "$sha" = "$(git rev-parse "$GITHUB_SHA^{commit}")"
-          root=$(mktemp -d "$RUNNER_TEMP/full-main-ci.XXXXXXXX")
-          gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" \
-            -f branch=main -f event=push -f head_sha="$sha" -f per_page=1 \
-            --jq '.workflow_runs[0]' > "$root/run.json"
-          run=$(jq -er '.id' "$root/run.json")
-          attempt=$(jq -er '.run_attempt' "$root/run.json")
-          gh api -X GET "repos/$GITHUB_REPOSITORY/actions/runs/$run/attempts/$attempt/jobs" \
-            -f per_page=100 > "$root/jobs.json"
-          python3 -B scripts/release-ci-gate.py "$sha" "$root/run.json" "$root/jobs.json"
+          test "$sha" = "$(git rev-parse "$GITHUB_REF^{commit}")"
+          git merge-base --is-ancestor "$sha" refs/remotes/origin/main
+          bash scripts/check-release-version.sh "${GITHUB_REF_NAME#v}"
+
+  full-qualification:
+    name: Exact tag full qualification
+    needs: identity
+    uses: ./.github/workflows/full-ci.yml
+
+  audit:
+    name: Exact tag dependency audit
+    needs: identity
+    uses: ./.github/workflows/audit.yml
 
   build:
-    needs: full-main-qualification
+    needs: [full-qualification, audit]
     name: Build / ${{ matrix.target }}
     timeout-minutes: 45
     strategy:
@@ -50,49 +54,24 @@ jobs:
             os: ubuntu-24.04
           - target: aarch64-unknown-linux-gnu
             os: ubuntu-24.04-arm
-          - target: x86_64-pc-windows-msvc
-            os: windows-2025
-          - target: aarch64-pc-windows-msvc
-            os: windows-11-arm
     runs-on: ${{ matrix.os }}
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Select versioned release inventory
-        id: inventory
-        run: python -B scripts/release-assets.py plan
-
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
-          toolchain: ${{ runner.os == 'Windows' && '1.94.0' || 'stable' }}
+          toolchain: stable
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: false
 
       - name: Build release binary
-        if: runner.os != 'Windows'
         run: cargo build --release --locked -p locron
 
-      - name: Build portable Windows release executable pair
-        if: runner.os == 'Windows' && steps.inventory.outputs.windows == 'true'
-        env:
-          RUSTFLAGS: '-C target-feature=+crt-static'
-          RUSTUP_TOOLCHAIN: 1.94.0
-        shell: pwsh
-        run: |
-          $compiler = rustc -vV
-          if ($LASTEXITCODE -ne 0) { throw 'rustc facts unavailable' }
-          $compiler | Write-Output
-          if ($compiler -cnotcontains 'release: 1.94.0') { throw 'native release requires Rust 1.94.0' }
-          if ($compiler -cnotcontains 'host: ${{ matrix.target }}') { throw 'release target must equal native rustc host' }
-          cargo build --release --locked -p locron --bins --features windows-service-launcher --target '${{ matrix.target }}'
-          if ($LASTEXITCODE -ne 0) { throw 'native release build failed' }
-
       - name: Package tarball archive
-        if: runner.os != 'Windows'
         shell: bash
         run: |
           VERSION="${GITHUB_REF_NAME}"
@@ -101,17 +80,6 @@ jobs:
           cp target/release/locron "${ARCHIVE_DIR}/"
           cp README.md LICENSE-MIT LICENSE-APACHE "${ARCHIVE_DIR}/"
           tar -czvf "${ARCHIVE_DIR}.tar.gz" "${ARCHIVE_DIR}"
-
-      - name: Verify and package unsigned native Windows executable pair
-        if: runner.os == 'Windows' && steps.inventory.outputs.windows == 'true'
-        shell: powershell
-        run: |
-          $target = '${{ matrix.target }}'
-          python -B scripts/windows_release.py package $env:GITHUB_REF_NAME $target "target/$target/release/locron.exe" . --launcher "target/$target/release/locron-service-launcher.exe"
-          if ($LASTEXITCODE -ne 0) { throw 'paired Windows release packaging or native probes failed' }
-          $archive = "locron-$env:GITHUB_REF_NAME-$target.zip"
-          python -B scripts/windows_release.py validate $env:GITHUB_REF_NAME $target $archive --paired
-          if ($LASTEXITCODE -ne 0) { throw 'final paired Windows release validation failed' }
 
       - name: Build Linux packages (.deb and .rpm)
         if: runner.os == 'Linux'
@@ -129,12 +97,10 @@ jobs:
           cp target/generate-rpm/*.rpm .
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: runner.os != 'Windows' || steps.inventory.outputs.windows == 'true'
         with:
           name: ${{ matrix.target }}
           path: |
             locron-${{ github.ref_name }}-${{ matrix.target }}.tar.gz
-            locron-${{ github.ref_name }}-${{ matrix.target }}.zip
             *.deb
             *.rpm
           if-no-files-found: error
@@ -142,13 +108,16 @@ jobs:
   sign-macos:
     name: Sign and notarize macOS archives
     needs: build
-    if: github.event_name == 'push' && github.repository == 'WhiteKiwi/locron' && startsWith(github.ref, 'refs/tags/')
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'WhiteKiwi/locron' && startsWith(github.ref, 'refs/tags/')
     runs-on: macos-15
     timeout-minutes: 60
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Recheck exact remote release tag
+        run: sh scripts/check-release-tag.sh
 
       - name: Download only macOS build inputs
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -207,6 +176,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: Recheck exact remote release tag
+        run: sh scripts/check-release-tag.sh
+
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
           toolchain: 1.94.0
@@ -262,9 +234,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Select versioned release inventory
-        id: inventory
-        run: python3 -B scripts/release-assets.py plan
+      - name: Recheck exact remote release tag
+        run: sh scripts/check-release-tag.sh
 
       - name: Download only Linux build artifacts
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -278,14 +249,6 @@ jobs:
         with:
           name: signed-macos
           path: artifacts
-
-      - name: Download final unsigned Windows archives
-        if: steps.inventory.outputs.windows == 'true'
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: '*-pc-windows-msvc'
-          path: artifacts
-          merge-multiple: true
 
       - name: Verify final archive and package inventory
         run: python3 -B scripts/release-assets.py inventory "$GITHUB_REF_NAME" artifacts
@@ -357,7 +320,7 @@ jobs:
   smoke-updater:
     name: Published v0.9.2 updater compatibility
     needs: publish
-    if: github.event_name == 'push' && github.repository == 'WhiteKiwi/locron' && startsWith(github.ref, 'refs/tags/')
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'WhiteKiwi/locron' && startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:

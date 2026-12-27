@@ -333,8 +333,17 @@ class ReleaseTests(unittest.TestCase):
         self.assertIn("${RUNNER_TEMP:?}/" + self.credential_directory.name, cleanup)
         self.assertIn('/usr/bin/security delete-keychain "$keychain"', cleanup)
         self.assertIn('rm -rf -- "$credentials"', cleanup)
-        self.assertIn("github.event_name == 'push' && github.repository == 'WhiteKiwi/locron' && startsWith(github.ref, 'refs/tags/')", workflow)
+        self.assertIn("github.event_name == 'workflow_dispatch' && github.repository == 'WhiteKiwi/locron' && startsWith(github.ref, 'refs/tags/')", workflow)
         self.assertIn("needs: [build, sign-macos]", workflow)
+        self.assertIn("uses: ./.github/workflows/full-ci.yml", workflow)
+        self.assertIn("uses: ./.github/workflows/audit.yml", workflow)
+        self.assertIn("needs: [full-qualification, audit]", workflow)
+        self.assertNotIn("pc-windows-msvc", workflow)
+        self.assertNotIn("install.ps1", workflow)
+        self.assertIn('sh scripts/check-release-tag.sh', workflow)
+        self.assertIn('[ "${GITHUB_REF_TYPE:-}" = tag ]', (ROOT / 'scripts/check-release-tag.sh').read_text())
+        self.assertIn('git merge-base --is-ancestor', workflow)
+        self.assertNotIn('  push:', workflow)
         publisher = workflow.split("  publish:\n", 1)[1].split("  smoke-updater:\n", 1)[0]
         self.assertIn("pattern: '*-unknown-linux-gnu'", publisher)
         self.assertIn("name: signed-macos", publisher)
@@ -342,7 +351,7 @@ class ReleaseTests(unittest.TestCase):
         self.assertIn("scripts/release-assets.py publish", workflow)
         self.assertIn("needs: publish", workflow)
         self.assertIn("scripts/smoke-published-updater.py", workflow)
-        self.assertIn("scripts/test-release-scripts.py", (ROOT / ".github/workflows/ci.yml").read_text())
+        self.assertIn("scripts/test-release-scripts.py", (ROOT / ".github/workflows/full-ci.yml").read_text())
 
 
 if __name__ == "__main__":

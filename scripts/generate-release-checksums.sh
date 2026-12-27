@@ -3,7 +3,7 @@
 set -eu
 cd "${1:?usage: generate-release-checksums.sh ARTIFACT_DIRECTORY}"
 : > SHA256SUMS.txt
-for archive in *.tar.gz *.deb *.rpm *.zip; do
+for archive in *.tar.gz *.deb *.rpm; do
     [ -f "$archive" ] || continue
     sha256sum -- "$archive" >> SHA256SUMS.txt
 done

@@ -1,34 +1,22 @@
 #!/usr/bin/env python3
-"""Hermetic publication byte-binding tests: gh is controlled, files/ZIPs are real."""
+"""Hermetic publication byte-binding tests: gh is controlled, files are real."""
 import contextlib
 import hashlib
 import importlib.util
 import io
 import os
 from pathlib import Path
-import struct
 import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
 
 import release_snapshot
-import windows_release as windows
 
 spec = importlib.util.spec_from_file_location("snapshot_assets", Path(__file__).with_name("release-assets.py"))
 assets = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(assets)
 
-
-def pe(machine, subsystem):
-    binary = bytearray(512)
-    binary[:2] = b"MZ"
-    struct.pack_into("<I", binary, 60, 128)
-    binary[128:132] = b"PE\0\0"
-    for offset, value in ((132, machine), (134, 1), (148, 240), (150, 0x22), (152, 0x20B), (220, subsystem)):
-        struct.pack_into("<H", binary, offset, value)
-    struct.pack_into("<I", binary, 260, 16)
-    return bytes(binary)
 
 
 class PublicationSnapshot(unittest.TestCase):
@@ -41,18 +29,12 @@ class PublicationSnapshot(unittest.TestCase):
         directory = self.root / tag / "release inputs 한글"
         directory.mkdir(parents=True)
         for name in assets.expected_assets(tag):
-            if not name.endswith(".zip"):
-                (directory / name).write_bytes(f"fixture {name}".encode())
-        if assets.includes_windows(tag):
-            for target, machine in windows.TARGETS.items():
-                contents = {name: pe(machine, windows.SUBSYSTEMS[name]) if name in windows.SUBSYSTEMS
-                            else b"fixture documentation" for name in windows.PAIRED_FILES}
-                windows.write_archive(directory / f"locron-{tag}-{target}.zip", tag, target, contents, windows.PAIRED_FILES)
+            (directory / name).write_bytes(f"fixture {name}".encode())
         (directory / "SHA256SUMS.txt").write_text("".join(
             f"{assets.sha(directory / name)}  {name}\n" for name in sorted(assets.expected_assets(tag))), encoding="utf-8")
         installers = directory.parent / "installers"
         installers.mkdir()
-        for name in ("install.sh", "install.ps1", "uninstall.ps1"):
+        for name in ("install.sh",):
             (installers / name).write_bytes(f"unexecuted fixture {name}".encode())
         notes = directory.parent / "notes.md"
         notes.write_text("Curated fixture notes", encoding="utf-8")
@@ -60,18 +42,14 @@ class PublicationSnapshot(unittest.TestCase):
 
     def publish(self, tag, directory, installers, notes):
         with contextlib.redirect_stdout(io.StringIO()):
-            assets.publish(tag, directory, installers / "install.sh", notes,
-                           installers / "install.ps1", installers / "uninstall.ps1")
+            assets.publish(tag, directory, installers / "install.sh", notes)
 
     def validate(self, tag, directory, installers, **kwargs):
-        return assets.validate_inputs(tag, directory, installers / "install.sh",
-                                      windows_installer=installers / "install.ps1",
-                                      windows_uninstaller=installers / "uninstall.ps1", **kwargs)
+        return assets.validate_inputs(tag, directory, installers / "install.sh", **kwargs)
 
     def payload_paths(self, tag, directory, installers):
         result = {path.name: path for path in directory.iterdir()}
-        result.update(assets.expected_installers(tag, installers / "install.sh", installers / "install.ps1",
-                                                installers / "uninstall.ps1"))
+        result.update(assets.expected_installers(tag, installers / "install.sh"))
         return result
 
     def test_source_mutation_during_api_cannot_change_any_uploaded_byte(self):
@@ -99,12 +77,12 @@ class PublicationSnapshot(unittest.TestCase):
         with patch.object(assets.subprocess, "run", side_effect=gh) as execute:
             self.publish(tag, directory, installers, notes)
         self.assertEqual(execute.call_count, 2)
-        self.assertEqual(len(uploaded), 14)
+        self.assertEqual(len(uploaded), 10)
         self.assertTrue(all(not path.exists() for path in uploaded))
         self.assertTrue(all(path.read_bytes() == b"changed after snapshot validation" for path in originals.values()))
 
     def test_legacy_publication_inventory_and_basenames_are_preserved(self):
-        for tag, count in (("v0.2.0", 9), ("v0.9.6", 10)):
+        for tag, count in (("v0.2.0", 9), ("v0.9.6", 10), ("v0.10.0", 10)):
             with self.subTest(tag=tag):
                 directory, installers, notes = self.inputs(tag)
                 expected = {name: path.read_bytes() for name, path in self.payload_paths(tag, directory, installers).items()}
@@ -182,7 +160,7 @@ class PublicationSnapshot(unittest.TestCase):
     def test_unsafe_source_types_refuse_before_network(self):
         tag = "v0.10.0"
         directory, installers, notes = self.inputs(tag)
-        path = installers / "install.ps1"
+        path = installers / "install.sh"
         saved = path.read_bytes()
         for kind in ("directory", "symlink", "fifo"):
             with self.subTest(kind=kind):
@@ -212,20 +190,14 @@ class PublicationSnapshot(unittest.TestCase):
             self.publish(tag, directory, installers, notes)
         self.assertEqual((directory / "unowned").read_bytes(), b"keep")
 
-    def test_windows_digest_is_the_digest_of_the_inspected_snapshot(self):
+    def test_future_windows_artifact_refused_before_copy_or_network(self):
         tag = "v0.10.0"
-        directory, installers, _ = self.inputs(tag)
-        expected = self.validate(tag, directory, installers)
-        inspect = windows.inspect_archive
-        def replaced_after_inspection(path, *args, **kwargs):
-            facts = inspect(path, *args, **kwargs)
-            path.write_bytes(b"different path bytes after inspection")
-            return facts
-        with patch.object(windows, "inspect_archive", side_effect=replaced_after_inspection):
-            result = self.validate(tag, directory, installers)
-        for name, digest in expected.items():
-            self.assertEqual(result[name], digest)
-        self.assertTrue(all(assets.sha(directory / name) != expected[name] for name in expected if name.endswith(".zip")))
+        directory, installers, notes = self.inputs(tag)
+        name = f"locron-{tag}-x86_64-pc-windows-msvc.zip"
+        self.assertNotIn(name, assets.expected_assets(tag))
+        (directory / name).write_bytes(b"unexpected package")
+        with patch.object(assets, "snapshot", side_effect=AssertionError("unexpected copy")), self.assertRaises(ValueError):
+            self.publish(tag, directory, installers, notes)
 
     def test_checksum_parse_and_returned_digest_share_one_read(self):
         tag = "v0.9.6"

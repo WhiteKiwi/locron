@@ -2,6 +2,8 @@
   <img src="assets/banner.jpg" alt="locron banner" width="800">
 </p>
 
+**Supported platforms:** macOS and Linux (x86_64 / ARM64). Windows support is deferred.
+
 <h1 align="center">locron</h1>
 
 <p align="center">

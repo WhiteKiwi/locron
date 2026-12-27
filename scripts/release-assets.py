@@ -12,7 +12,6 @@ import urllib.request
 from release_snapshot import snapshot
 
 REPO = "WhiteKiwi/locron"
-WINDOWS_FIRST_RELEASE = (0, 10, 0)
 INSTALLER_FIRST_RELEASE = (0, 3, 0)
 MAX_CHECKSUM_BYTES = 128 * 1024
 
@@ -29,22 +28,14 @@ def expected_assets(tag):
         "aarch64-apple-darwin", "x86_64-apple-darwin", "aarch64-unknown-linux-gnu", "x86_64-unknown-linux-gnu")}
     names.update(f"locron_{release}-1_{arch}.deb" for arch in ("amd64", "arm64"))
     names.update(f"locron-{release}-1.{arch}.rpm" for arch in ("aarch64", "x86_64"))
-    if includes_windows(tag):
-        names.update(f"locron-{tag}-{target}.zip" for target in (
-            "x86_64-pc-windows-msvc", "aarch64-pc-windows-msvc"))
     return names
 
 
-def includes_windows(tag):
-    return tuple(map(int, version(tag).split("."))) >= WINDOWS_FIRST_RELEASE
 
-
-def expected_installers(tag, installer, windows_installer, windows_uninstaller):
+def expected_installers(tag, installer):
     result = {}
     if tuple(map(int, version(tag).split("."))) >= INSTALLER_FIRST_RELEASE:
         result["install.sh"] = installer
-    if includes_windows(tag):
-        result.update({"install.ps1": windows_installer, "uninstall.ps1": windows_uninstaller})
     return result
 
 
@@ -71,13 +62,12 @@ def checksums(text, historical=False):
     return parsed
 
 
-def validate_inputs(tag, directory, installer, with_checksums=True,
-                    windows_installer=Path("install.ps1"), windows_uninstaller=Path("uninstall.ps1")):
+def validate_inputs(tag, directory, installer, with_checksums=True):
     names = expected_assets(tag)
     allowed = names | ({"SHA256SUMS.txt"} if with_checksums else set())
     if {p.name for p in directory.iterdir()} != allowed or not all((directory / name).is_file() and not (directory / name).is_symlink() for name in allowed):
         raise ValueError("release inventory differs from the exact version/platform inventory")
-    installers = expected_installers(tag, installer, windows_installer, windows_uninstaller)
+    installers = expected_installers(tag, installer)
     if not all(path.is_file() and not path.is_symlink() for path in installers.values()):
         raise ValueError("missing or unsafe installer")
     sums, checksum_bytes = None, None
@@ -89,16 +79,7 @@ def validate_inputs(tag, directory, installer, with_checksums=True,
         sums = checksums(checksum_bytes.decode("utf-8"))
         if set(sums) != names:
             raise ValueError("checksum inventory differs from final publication bytes")
-    hashes = {}
-    if includes_windows(tag):
-        from windows_release import inspect_archive
-        for target in ("x86_64-pc-windows-msvc", "aarch64-pc-windows-msvc"):
-            # Hash the same bounded snapshot that is inspected, never a later path read.
-            name = f"locron-{tag}-{target}.zip"
-            facts = inspect_archive(directory / name, tag, target, paired=True,
-                                    expected_sha256=None if sums is None else sums[name])
-            hashes[name] = facts["archive_sha256"]
-    hashes.update((name, sha(directory / name)) for name in names if name not in hashes)
+    hashes = {name: sha(directory / name) for name in names}
     if with_checksums:
         if sums != hashes:
             raise ValueError("checksums differ from final publication bytes")
@@ -121,8 +102,7 @@ def verify_existing(release, hashes):
             raise ValueError("existing release bytes differ; refusing replacement")
 
 
-def publish(tag, directory, installer, notes, windows_installer=Path("install.ps1"),
-            windows_uninstaller=Path("uninstall.ps1")):
+def publish(tag, directory, installer, notes):
     # Reserve exact names before copying. Later input changes cannot reach gh,
     # which receives only validated task-owned snapshot paths.
     names = expected_assets(tag) | {"SHA256SUMS.txt"}
@@ -130,22 +110,17 @@ def publish(tag, directory, installer, notes, windows_installer=Path("install.ps
         raise ValueError("release inventory differs from the exact version/platform inventory")
     sources = {f"artifacts/{name}": directory / name for name in sorted(names)}
     sources.update((f"installers/{name}", path) for name, path in expected_installers(
-        tag, installer, windows_installer, windows_uninstaller).items())
+        tag, installer).items())
     # An already published immutable release still permits a no-op without notes.
     if notes.exists() or notes.is_symlink():
         sources["notes.md"] = notes
     limits = {"artifacts/SHA256SUMS.txt": MAX_CHECKSUM_BYTES}
-    if includes_windows(tag):
-        from windows_release import MAX_ARCHIVE_BYTES
-        limits.update((name, MAX_ARCHIVE_BYTES) for name in sources if name.endswith(".zip"))
     with snapshot(sources, limits) as staged:
-        _publish_snapshot(tag, staged / "artifacts", staged / "installers/install.sh", staged / "notes.md",
-                          staged / "installers/install.ps1", staged / "installers/uninstall.ps1")
+        _publish_snapshot(tag, staged / "artifacts", staged / "installers/install.sh", staged / "notes.md")
 
 
-def _publish_snapshot(tag, directory, installer, notes, windows_installer, windows_uninstaller):
-    hashes = validate_inputs(tag, directory, installer, windows_installer=windows_installer,
-                            windows_uninstaller=windows_uninstaller)
+def _publish_snapshot(tag, directory, installer, notes):
+    hashes = validate_inputs(tag, directory, installer)
     result = subprocess.run(["gh", "api", f"repos/{REPO}/releases/tags/{tag}"], capture_output=True, text=True, check=False)
     if result.returncode == 0:
         release = json.loads(result.stdout)
@@ -159,7 +134,7 @@ def _publish_snapshot(tag, directory, installer, notes, windows_installer, windo
     args = ["gh", "release", "create", tag, "--repo", REPO, "--verify-tag", "--title", "locron " + tag]
     args += [str(directory / name) for name in sorted(expected_assets(tag) | {"SHA256SUMS.txt"})]
     args.extend(str(path) for path in expected_installers(
-        tag, installer, windows_installer, windows_uninstaller).values())
+        tag, installer).values())
     if notes.is_file() and notes.stat().st_size:
         args += ["--notes-file", str(notes)]
     else:
@@ -174,23 +149,15 @@ def main():
     parser.add_argument("directory", type=Path, nargs="?")
     parser.add_argument("--installer", type=Path, default=Path("install.sh"))
     parser.add_argument("--notes", type=Path, default=Path("release-notes.md"))
-    parser.add_argument("--windows-installer", type=Path, default=Path("install.ps1"))
-    parser.add_argument("--windows-uninstaller", type=Path, default=Path("uninstall.ps1"))
     args = parser.parse_args()
     if args.mode == "plan":
-        value = "true" if includes_windows(args.tag) else "false"
-        if "GITHUB_OUTPUT" in os.environ:
-            with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-                output.write(f"windows={value}\n")
-        print(f"Windows publication inputs: {value}")
+        print(f"Unix publication inventory: {version(args.tag)} ({len(expected_assets(args.tag))} assets)")
     elif args.directory is None:
         parser.error("inventory/publish require an artifact directory")
     elif args.mode == "inventory":
-        validate_inputs(args.tag, args.directory, args.installer, with_checksums=False,
-                        windows_installer=args.windows_installer, windows_uninstaller=args.windows_uninstaller)
+        validate_inputs(args.tag, args.directory, args.installer, with_checksums=False)
     else:
-        publish(args.tag, args.directory, args.installer, args.notes,
-                args.windows_installer, args.windows_uninstaller)
+        publish(args.tag, args.directory, args.installer, args.notes)
 
 
 if __name__ == "__main__":

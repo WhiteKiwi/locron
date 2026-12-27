@@ -6,71 +6,12 @@ This document defines the official versioning, release, CI/CD, packaging, and di
 
 ---
 
-## Planned Windows distribution gates
+## Current support boundary
 
-The Windows support milestone adds native x64/ARM64 ZIPs starting at `v0.10.0`. Earlier releases
-retain their exact historical Unix asset inventories. A Windows release adds exactly the two
-`*-pc-windows-msvc.zip` archives, `install.ps1` and `uninstall.ps1`; the ZIP contains its exact
-version/target directory with `locron.exe`, `locron-service-launcher.exe`, `README.md`,
-`LICENSE-MIT` and `LICENSE-APACHE`.
-`SHA256SUMS.txt` covers the final payload archives/packages with bare filenames. Immutable
-publication additionally checks the installer asset digests; reruns never replace changed bytes.
-
-The first Windows release is unsigned. Windows signing remains a deferred milestone; existing
-macOS signing/notarization remains required.
-Windows release builds use Rust 1.94 and explicit native MSVC targets with `crt-static`; full CI
-verifies native compiler identity, PE architecture, no certificate table, normal/delayed system
-DLL imports and `--version` with system-only PATH. Native package verification is retained as an
-artifact. Clean Windows 11 standard-user install/run/update/uninstall gates are still required;
-hosted images alone cannot prove absence of separately installed redistributables.
-Executable-update acceptance also covers the exact-handle fs_at deletion and exclusive CreateNew
-adapter, all mapped holders, competing entries and every durable backup/delete/create/write/receipt
-phase on both architectures. It must prove verified rollback or an explicit disabled-task refusal
-with preserved backups after interruption, including ambiguous deletion errors and an unrecorded
-fresh leaf. A successful handoff alone never satisfies the confirmed-update gate.
-Acceptance must also prove capacity refusal leaves installation/state/tasks/PATH/journal/backups
-untouched, despite protected bootstrap metadata already existing; fixed OS-adapter input/output
-bounds are preflighted with the full journal and rollback path. Existing owned installs preserve
-disabled roles and reject fresh-only service flags. A post-receipt registration failure stays
-pending Restoring and resumes idempotently; it cannot claim completion or replace an image behind
-re-enabled roles.
-First-install acceptance exercises the native install/uninstall/recovery frontend under stock
-Restricted script policy, with the machine's executable protections intact. The optional unsigned
-.ps1 frontend has an explicit policy prerequisite; checkout execution on a permissive hosted
-image alone is not clean-machine installer proof. Neither frontend changes execution policy or
-loads downloaded script contents as commands.
-
-Maintainers generate proposed WinGet manifests from final ZIPs and their complete published
-checksum inventory, then validate them on Windows:
-
-```powershell
-python -B scripts/render-winget-manifest.py v0.10.0 final-release-inputs winget-manifests --validate
-```
-
-The command always requires the five-file console/GUI pair. The optional `--paired` flag remains
-a compatible spelling; it is no longer required. The command never executes either Windows
-image. Only `--validate` runs the installed WinGet structural validator after generation.
-
-This creates three reviewable schema 1.12 manifests and performs no package install or submission.
-The identifier `WhiteKiwi.locron` remains proposed until namespace availability and community
-acceptance are verified. Final canonical HTTPS URLs, ZIP hashes, native architectures, minimum
-Windows 11 version and relative executable paths must agree. WinGet portable manifests cannot
-enforce user scope; the channel procedure supplies `--scope user`. Package ownership and the
-task maintenance procedure must pass native upgrade/removal acceptance before channel promotion.
-The existing install.ps1 asset supplies -Maintenance Prepare|Complete|Remove with exact package
-executable paths and a durable operation UUID. Prepare confirms quiescence and keeps the recorded
-tasks disabled; Complete validates current SID/package/source/path/architecture/version/hash
-before restoring prior enabled states. Interrupted or mismatched operations fail with recovery
-instructions and cannot reactivate an unverified executable. Remove touches only owned exact
-registrations. This does not add a fifteenth release asset or manifest lifecycle hook.
-Native maintenance prepare|complete|remove|status exposes the same procedure under Restricted
-script policy. Package installation itself has no automatic services; service configuration is
-explicit, and native acceptance proves confirmed preparation/removal before winget mutates files.
-Submit reviewed per-app manifests to microsoft/winget-pkgs through an isolated WhiteKiwi fork
-branch after immutable release/hash/native qualification and official validation. Track repository
-acceptance and the live catalog separately from PR creation. A maintainer contribution agreement
-is an external human gate and is never accepted by an agent.
-Signing is a separate future milestone and must not be described as authentication for these ZIPs.
+macOS and Linux only. Windows support and the proposed v0.10.0 Windows distribution have
+been deferred; no Windows release, CI, probes, installer assets or WinGet promotion are
+active. The historical [Windows distribution proposal](WINDOWS_DISTRIBUTION.md) and Git
+history remain available, without representing an approved current release process.
 
 ## 1. Versioning Policy
 
@@ -127,28 +68,37 @@ locron-v{version}-{target}/
 
 ## 3. CI/CD Workflow Architecture
 
-The repository employs three automated GitHub Actions workflows:
+### A. Ordinary CI (`.github/workflows/ci.yml`)
 
-### A. Validation CI (`.github/workflows/ci.yml`)
-- **Trigger**: Every push to `main`, manual dispatch, and pull requests. The same CI workflow selects full qualification for main/manual and high-risk PR paths. Routine PRs invoke reusable `.github/workflows/pr-fast.yml`.
-- **Tests**: Rust 1.94.0 on Ubuntu x86_64 and stable on the four supported hosted platforms.
-- **Lint**: pinned Rust 1.98.0, rustfmt, warnings-denied Clippy, and dependency-direction checks.
-- **Installer/scripts**: shellcheck, checksum/version/inventory fixtures, and deterministic signing,
-  immutable-publication, workflow, and updater-isolation fixtures. These tests use no credentials.
-- **Source package**: clean Rust 1.94.0 locked workspace package and publish dry runs.
-- The full workflow retains all existing native and platform gates, including exact Windows qualification, package coherence and deliberate exploratory skips. Inspect `ci.yml` for the exact inventory.
+Every PR and signed-main push classifies the exact checked-out tree. Documentation-only
+changes get a whitespace/diff check; frontend-only changes get typecheck, tests, build and
+committed asset verification. Rust/mixed changes get Linux deterministic contracts and
+lint plus frontend checks. Unknown, unbounded or dependency/build paths select the complete
+quick inventory (including documentation and MSRV), never an empty selection. The reusable
+`pr-fast.yml` aggregate rejects missing, failed, cancelled or unexpectedly skipped jobs.
+`PR fast required` is the stable caller aggregate; strict up-to-date and separate security
+policy remain authoritative. Relevant high-risk integration evidence is recorded at the exact
+PR revision by development: source hash, exact commands, platform/toolchain, actual results and
+remaining gaps. Do not rerun full native campaigns on every ordinary CI.
 
-### A1. Fast PR CI
+### A1. Full Unix qualification (`.github/workflows/full-ci.yml`)
 
-`pr-fast.yml` classifies the verified merged PR tree. Markdown-only docs use a diff check; frontend-only changes use typecheck, tests, build and exact committed assets. Rust and mixed/unknown changes use Linux deterministic contracts and lint plus native Windows x64/ARM64 compile and Core checks; dependency, build and unknown paths also require the MSRV compile check. All selected checks must pass. High-risk CI/release/packaging/operational script and unknown changes also require the full unchanged qualification in the same run. `PR fast required` is the stable aggregate status and cannot pass if selected full or fast work fails or skips. Until this status is explicitly selected in the reviewed repository ruleset, the old required statuses remain authoritative. Preserve strict up-to-date policy. Full CI remains mandatory on the exact main release candidate; no full native qualification is implied by the fast status.
+The reusable full workflow retains all existing macOS/Linux stable (four architectures),
+Linux x86_64 MSRV, frontend, pinned Clippy/rustfmt/dependency direction, installer and
+locked source-package publication dry-run checks. Its exact result aggregate rejects any
+missing, failed, cancelled or skipped required job. It has no publication authority. A
+manual dispatch of the existing `ci.yml` on an exact reviewed candidate runs only the full lane; release invokes the
+same workflow on its exact selected tag. Ordinary fast success is never full evidence.
+The independent dependency audit remains scheduled and dependency-change triggered; the
+manual release additionally calls it on the same tag before artifact work.
 
 ### B. Release Automation (`.github/workflows/release.yml`)
-- **Trigger**: Push of git tags matching `v*.*.*`.
-- **Workflow authoring constraint**: Step `if:` conditions must stay env-based (`if: env.TAP_TOKEN != ''`). Referencing a secret expression directly inside a step `if:` (e.g. `${{ secrets.X != '' }}`) makes GitHub Actions fail workflow evaluation — every push then produces a zero-job phantom run and tag pushes never trigger the real pipeline.
+- **Trigger**: Manual workflow dispatch selecting an exact immutable stable `vMAJOR.MINOR.PATCH` tag in `WhiteKiwi/locron`. A tag push alone does not publish.
+- **Workflow authoring constraint**: Step `if:` conditions must stay env-based (`if: env.TAP_TOKEN != ''`). Referencing a secret expression directly inside a step `if:` (e.g. `${{ secrets.X != '' }}`) makes GitHub Actions fail workflow evaluation — workflow evaluation fails and the release cannot run.
 - **Workflow pipeline**:
-  1. Require a successful complete full main CI run on the exact tagged source commit and its latest attempt, including every expected job. This gate runs before artifact builds. The existing reviewed Audit checks remain required. Build the supported release targets on their hosted platforms and produce archives plus four Linux packages.
+  1. Verify the exact stable tag, current main ancestry and workspace version; require the same-run reusable full qualification aggregate and independent same-tag Audit before artifact builds. Build the supported release targets on their hosted platforms and produce archives plus four Linux packages.
   2. Sign both macOS archives on a GitHub-hosted ARM64 macOS runner (`macos-15`).
-     The job accepts only a release tag pushed in `WhiteKiwi/locron`.
+     The job accepts only a manually dispatched exact stable release tag in `WhiteKiwi/locron`.
      Signing credentials come from repository Actions secrets, which the owner must add before the
      next tagged release: `MACOS_CERTIFICATE_BASE64` (Base64 of the Developer ID Application
      certificate and private key exported as PKCS#12), `MACOS_CERTIFICATE_PASSWORD` (that export's

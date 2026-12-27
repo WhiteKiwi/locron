@@ -32,7 +32,7 @@ The accepted implementation foundation is:
 - macOS 14 or newer on `aarch64` and `x86_64`.
 - Linux kernel 5.14 or newer with glibc 2.34 or newer on `aarch64` and `x86_64`.
 
-Windows 11 x64 and ARM64 are the planned next platform milestone under SPEC's Windows amendment;
+Windows 11 x64 and ARM64 are deferred under the current SPEC; the following retained adapter notes are historical, not active distribution or platform qualification;
 support is advertised after native runtime, distribution and standard-user acceptance pass.
 32-bit targets, Windows Server as a separate target and official musl/Alpine support remain deferred.
 Unsupported builds may happen to work, but they have no compatibility or release-verification promise.
