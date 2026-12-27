@@ -18,7 +18,7 @@ publication additionally checks the installer asset digests; reruns never replac
 
 The first Windows release is unsigned. Windows signing remains a deferred milestone; existing
 macOS signing/notarization remains required.
-Windows release builds use Rust 1.94 and explicit native MSVC targets with `crt-static`; PR CI
+Windows release builds use Rust 1.94 and explicit native MSVC targets with `crt-static`; full CI
 verifies native compiler identity, PE architecture, no certificate table, normal/delayed system
 DLL imports and `--version` with system-only PATH. Native package verification is retained as an
 artifact. Clean Windows 11 standard-user install/run/update/uninstall gates are still required;
@@ -130,20 +130,23 @@ locron-v{version}-{target}/
 The repository employs three automated GitHub Actions workflows:
 
 ### A. Validation CI (`.github/workflows/ci.yml`)
-- **Trigger**: Pushes to `main`, pull requests, and manual dispatch.
+- **Trigger**: Every push to `main`, manual dispatch, and PRs changing CI/release policy, packaging or operational scripts. Ordinary PRs run `.github/workflows/pr-fast.yml`.
 - **Tests**: Rust 1.94.0 on Ubuntu x86_64 and stable on the four supported hosted platforms.
 - **Lint**: pinned Rust 1.98.0, rustfmt, warnings-denied Clippy, and dependency-direction checks.
 - **Installer/scripts**: shellcheck, checksum/version/inventory fixtures, and deterministic signing,
   immutable-publication, workflow, and updater-isolation fixtures. These tests use no credentials.
 - **Source package**: clean Rust 1.94.0 locked workspace package and publish dry runs.
-- The actual workflow has nine jobs including the test matrix; inspect `ci.yml` for exact gates.
+- The full workflow retains all existing native and platform gates, including exact Windows qualification, package coherence and deliberate exploratory skips. Inspect `ci.yml` for the exact inventory.
+
+### A1. Fast PR CI
+
+`pr-fast.yml` classifies the verified merged PR tree. Markdown-only docs use a diff check; frontend-only changes use typecheck, tests, build and exact committed assets. Rust and mixed/unknown changes use Linux deterministic contracts and lint plus native Windows x64/ARM64 compile and Core checks; dependency, build and unknown paths also require the MSRV compile check. All selected checks must pass; `PR fast required` is the stable aggregate status. Until this status is explicitly selected in the reviewed repository ruleset, the old required statuses remain authoritative. Preserve strict up-to-date policy. Full CI remains mandatory on the exact main release candidate; no full native qualification is implied by the fast status.
 
 ### B. Release Automation (`.github/workflows/release.yml`)
 - **Trigger**: Push of git tags matching `v*.*.*`.
 - **Workflow authoring constraint**: Step `if:` conditions must stay env-based (`if: env.TAP_TOKEN != ''`). Referencing a secret expression directly inside a step `if:` (e.g. `${{ secrets.X != '' }}`) makes GitHub Actions fail workflow evaluation — every push then produces a zero-job phantom run and tag pushes never trigger the real pipeline.
 - **Workflow pipeline**:
-  1. Build the four release targets on their hosted platforms and produce archives plus four
-     Linux packages. Tagged releases follow reviewed exact-revision CI and Audit checks.
+  1. Require a successful complete full main CI run on the exact tagged source commit and its latest attempt, including every expected job. This gate runs before artifact builds. The existing reviewed Audit checks remain required. Build the supported release targets on their hosted platforms and produce archives plus four Linux packages.
   2. Sign both macOS archives on a GitHub-hosted ARM64 macOS runner (`macos-15`).
      The job accepts only a release tag pushed in `WhiteKiwi/locron`.
      Signing credentials come from repository Actions secrets, which the owner must add before the

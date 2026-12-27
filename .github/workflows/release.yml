@@ -6,7 +6,36 @@ on:
       - 'v*.*.*'
 
 jobs:
+  full-main-qualification:
+    name: Require full main CI on the release commit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check exact latest main CI run and attempt
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sha=$(git rev-parse HEAD)
+          test "$sha" = "$(git rev-parse "$GITHUB_SHA^{commit}")"
+          root=$(mktemp -d "$RUNNER_TEMP/full-main-ci.XXXXXXXX")
+          gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" \
+            -f branch=main -f event=push -f head_sha="$sha" -f per_page=1 \
+            --jq '.workflow_runs[0]' > "$root/run.json"
+          run=$(jq -er '.id' "$root/run.json")
+          attempt=$(jq -er '.run_attempt' "$root/run.json")
+          gh api -X GET "repos/$GITHUB_REPOSITORY/actions/runs/$run/attempts/$attempt/jobs" \
+            -f per_page=100 > "$root/jobs.json"
+          python3 -B scripts/release-ci-gate.py "$sha" "$root/run.json" "$root/jobs.json"
+
   build:
+    needs: full-main-qualification
     name: Build / ${{ matrix.target }}
     timeout-minutes: 45
     strategy:

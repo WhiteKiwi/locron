@@ -12,6 +12,14 @@ on:
     branches:
       - main
   pull_request:
+    paths:
+      - '.github/**'
+      - 'scripts/**'
+      - 'packaging/**'
+      - 'install.sh'
+      - 'install.ps1'
+      - 'uninstall.ps1'
+      - 'docs/planning/PR_FAST_CI_2026-12-27.md'
 
 permissions:
   contents: read
