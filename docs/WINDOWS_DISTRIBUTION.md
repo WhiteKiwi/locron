@@ -1,5 +1,10 @@
 # Windows distribution process
 
+> **Deferred / historical (2026-12-27).** Windows is not a supported Locron platform.
+> The proposed distribution and native acceptance below are inactive and must not be
+> executed or represented as a current release process until a separate owner-approved
+> milestone reinstates them. See [current release policy](RELEASE.md).
+
 Windows support and catalog availability remain planned until the native implementation and
 release acceptance gates pass. The first Windows release is unsigned; signing is deferred.
 Locron retains its ZIP/portable WinGet format and proposed identifier `WhiteKiwi.locron`.

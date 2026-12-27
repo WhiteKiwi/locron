@@ -12,9 +12,6 @@ on:
       linux:
         required: true
         type: string
-      windows:
-        required: true
-        type: string
       msrv:
         required: true
         type: string
@@ -33,7 +30,12 @@ jobs:
         with:
           fetch-depth: 2
           persist-credentials: false
-      - run: git diff --check HEAD^1 HEAD
+      - run: |
+          if git rev-parse --verify HEAD^1 >/dev/null 2>&1; then
+            git diff --check HEAD^1 HEAD
+          else
+            git show --check HEAD
+          fi
 
   frontend:
     if: inputs.frontend == 'true'
@@ -91,40 +93,6 @@ jobs:
       - run: cargo test -p locron-engine --lib --locked daemon::tests::run_until_ticks_at_earliest_pending_admission_deadline -- --exact
       - run: cargo test -p locron-server --test contract --locked
 
-  windows:
-    if: inputs.windows == 'true'
-    name: Windows fast core / ${{ matrix.platform }}
-    timeout-minutes: 25
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - platform: x86_64-pc-windows-msvc
-            os: windows-2025
-          - platform: aarch64-pc-windows-msvc
-            os: windows-11-arm
-    runs-on: ${{ matrix.os }}
-    env:
-      RUSTUP_TOOLCHAIN: stable
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
-        with:
-          toolchain: stable
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          save-if: false
-      - name: Verify native host
-        shell: pwsh
-        run: |
-          $facts = rustc -vV
-          if ($LASTEXITCODE -ne 0) { throw 'rustc facts unavailable' }
-          if ($facts -cnotcontains 'host: ${{ matrix.platform }}') { throw 'wrong native host' }
-      - run: cargo check --workspace --locked
-      - run: cargo test -p locron-core --lib --locked -- --test-threads=1
-
   msrv:
     if: inputs.msrv == 'true'
     name: MSRV workspace check / Rust 1.94.0
@@ -144,7 +112,7 @@ jobs:
 
   required:
     name: Selected fast checks
-    needs: [docs, frontend, linux, windows, msrv]
+    needs: [docs, frontend, linux, msrv]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -156,7 +124,7 @@ jobs:
         env:
           SELECTION: ${{ toJSON(inputs) }}
           RESULTS: >-
-            {"docs":"${{ needs.docs.result }}","frontend":"${{ needs.frontend.result }}","linux":"${{ needs.linux.result }}","windows":"${{ needs.windows.result }}","msrv":"${{ needs.msrv.result }}"}
+            {"docs":"${{ needs.docs.result }}","frontend":"${{ needs.frontend.result }}","linux":"${{ needs.linux.result }}","msrv":"${{ needs.msrv.result }}"}
         run: |
           set -euo pipefail
           python3 -B scripts/pr-fast-policy.py verify "$SELECTION" "$RESULTS"

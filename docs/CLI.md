@@ -1,5 +1,7 @@
 # locron CLI Contract
 
+Current supported platforms are macOS and Linux. Windows-specific descriptions document dormant source behavior only, not an available or supported distribution.
+
 ## Status and scope
 
 This document owns the reviewed milestone-1 command surface, rendering contract, and exit categories. Product behavior remains authoritative in `docs/SPEC.md`; component ownership remains authoritative in `docs/ARCHITECTURE.md`. Operator procedures and completion evidence live in `docs/OPERATOR.md` and `docs/ACCEPTANCE.md`.

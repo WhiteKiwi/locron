@@ -2,6 +2,7 @@
 import copy
 import importlib.util
 from pathlib import Path
+import re
 import unittest
 
 
@@ -18,23 +19,23 @@ release = module('release-ci-gate')
 
 class Selection(unittest.TestCase):
     def test_conservative_classification(self):
-        code = {'linux', 'windows', 'frontend'}
+        code = {'linux', 'frontend'}
         for paths, expected in [
             (['docs/guide.md'], {'docs'}),
-            (['docs/RELEASE.md'], code | {'msrv'}),
-            (['docs/planning/PR_FAST_CI_2026-12-27.md'], code | {'msrv'}),
-            (['packaging/unknown'], code | {'msrv'}),
+            (['docs/RELEASE.md'], code | {'docs', 'msrv'}),
+            (['docs/planning/PR_FAST_CI_2026-12-27.md'], code | {'docs', 'msrv'}),
+            (['packaging/unknown'], code | {'docs', 'msrv'}),
             (['crates/locron-server/frontend/src/router.ts'], {'frontend'}),
             (['crates/locron-server/frontend/dist/new.js'], {'frontend'}),
             (['crates/locron-core/src/lib.rs'], code),
             (['docs/guide.md', 'crates/locron-server/frontend/src/router.ts'], code),
             (['crates/locron-core/src/lib.rs', 'crates/locron-server/frontend/src/router.ts'], code),
-            (['Cargo.lock'], code | {'msrv'}),
-            (['crates/locron-server/frontend/pnpm-lock.yaml'], code | {'msrv'}),
-            (['.github/workflows/ci.yml'], code | {'msrv'}),
-            (['scripts/unknown.py'], code | {'msrv'}),
-            (['docs/unknown.bin'], code | {'msrv'}),
-            ([], code | {'msrv'}),
+            (['Cargo.lock'], code | {'docs', 'msrv'}),
+            (['crates/locron-server/frontend/pnpm-lock.yaml'], code | {'docs', 'msrv'}),
+            (['.github/workflows/ci.yml'], code | {'docs', 'msrv'}),
+            (['scripts/unknown.py'], code | {'docs', 'msrv'}),
+            (['docs/unknown.bin'], code | {'docs', 'msrv'}),
+            ([], code | {'docs', 'msrv'}),
         ]:
             with self.subTest(paths=paths):
                 self.assertEqual(policy.classify(paths), expected)
@@ -54,68 +55,64 @@ class Selection(unittest.TestCase):
             policy.validate(dict.fromkeys(policy.CHECKS, 'false'), dict.fromkeys(policy.CHECKS, 'skipped'))
 
 
-    def test_required_caller_fast_only_and_high_risk_full(self):
+    def test_required_caller_validates_exact_selection_and_scope(self):
         for paths in (['docs/guide.md'], ['crates/locron-core/src/lib.rs'], ['.github/workflows/ci.yml']):
             selected = policy.classify(paths)
-            full = 'msrv' in selected
-            selection = {name: str(name in selected).lower() for name in policy.CHECKS} | {'full': str(full).lower()}
-            results = {name: 'success' if full else 'skipped' for name in policy.FULL_JOBS}
-            results |= dict.fromkeys(policy.EXPLORATORY, 'skipped') | {'scope': 'success', 'fast': 'success'}
+            selection = {name: str(name in selected).lower() for name in policy.CHECKS}
+            results = {'scope': 'success', 'fast': 'success', 'full-qualification': 'skipped'}
             policy.validate_required(selection, results)
-            for name in ('scope', 'fast', *policy.FULL_JOBS, *policy.EXPLORATORY):
-                for bad in ('failure', 'cancelled', 'success', 'skipped'):
-                    if results[name] != bad:
-                        with self.subTest(paths=paths, name=name, bad=bad), self.assertRaises(ValueError):
-                            policy.validate_required(selection, results | {name: bad})
-            with self.assertRaises(ValueError):
-                policy.validate_required(selection | {'full': str(not full).lower()}, results)
-            with self.assertRaises(ValueError):
-                policy.validate_required(selection, {name: result for name, result in results.items() if name != 'fast'})
+            for name in results:
+                for bad in ('failure', 'cancelled', 'skipped', 'success'):
+                    if bad == results[name]:
+                        continue
+                    with self.subTest(paths=paths, name=name, bad=bad), self.assertRaises(ValueError):
+                        policy.validate_required(selection, results | {name: bad})
+            for missing in results:
+                with self.assertRaises(ValueError):
+                    policy.validate_required(selection, {k:v for k,v in results.items() if k != missing})
             with self.assertRaises(ValueError):
                 policy.validate_required(selection, results | {'unknown': 'success'})
+            with self.assertRaises(ValueError):
+                policy.validate_required(selection | {'full': 'true'}, results)
 
 
 class Release(unittest.TestCase):
-    def setUp(self):
-        self.sha = 'a' * 40
-        self.run = dict(id=7, run_attempt=2, path='.github/workflows/ci.yml', head_sha=self.sha,
-                        head_branch='main', event='push', status='completed', conclusion='success')
-        self.jobs = {'jobs': [dict(name=name, head_sha=self.sha, run_id=7, run_attempt=2,
-                                   status='completed', conclusion='success' if name in release.SUCCESS else 'skipped')
-                              for name in sorted(release.SUCCESS | release.SKIPPED)]}
-        self.jobs['total_count'] = len(self.jobs['jobs'])
+    def test_exact_same_run_full_inventory(self):
+        results = {name: {'result': 'success', 'outputs': {}} for name in release.FULL_JOBS}
+        release.validate(results)
+        for name in results:
+            for failure in ('failure', 'skipped', 'cancelled'):
+                with self.assertRaises(ValueError):
+                    release.validate(results | {name: {'result': failure}})
+            with self.assertRaises(ValueError):
+                release.validate({k:v for k,v in results.items() if k != name})
+        with self.assertRaises(ValueError):
+            release.validate(results | {'fast': {'result': 'success'}})
+        with self.assertRaises(ValueError):
+            release.validate({'fast': {'result': 'success'}})
 
-    def test_complete_exact_run(self):
-        release.validate(self.sha, self.run, self.jobs)
-
-    def test_reject_wrong_or_failed_run(self):
-        for key, value in [('head_sha', 'b'*40), ('head_branch', 'other'), ('event', 'pull_request'),
-                           ('status', 'queued'), ('conclusion', 'failure'), ('run_attempt', 1),
-                           ('path', '.github/workflows/pr-fast.yml'), ('id', 8)]:
-            with self.subTest(key=key), self.assertRaises(ValueError):
-                release.validate(self.sha, self.run | {key: value}, self.jobs)
-
-    def test_reject_missing_duplicate_failed_or_stale_job(self):
-        for action in ('missing', 'duplicate', 'failed', 'stale', 'wrong-sha', 'unexpected-skip', 'unknown'):
-            jobs = copy.deepcopy(self.jobs)
-            rows = jobs['jobs']
-            row = next(r for r in rows if r['name'] in release.SUCCESS)
-            if action == 'missing':
-                rows.pop()
-            elif action == 'duplicate':
-                rows[-1] = copy.deepcopy(rows[0])
-            elif action == 'failed':
-                row['conclusion'] = 'failure'
-            elif action == 'stale':
-                row['run_attempt'] = 1
-            elif action == 'wrong-sha':
-                row['head_sha'] = 'b'*40
-            elif action == 'unexpected-skip':
-                row['conclusion'] = 'skipped'
-            else:
-                row['name'] = 'unknown job'
-            with self.subTest(action=action), self.assertRaises(ValueError):
-                release.validate(self.sha, self.run, jobs)
+    def test_full_workflow_retains_unix_matrix_and_ordinary_dispatch_boundary(self):
+        workflows = Path(__file__).resolve().parent.parent / '.github/workflows'
+        full = (workflows / 'full-ci.yml').read_text()
+        test = full.split('  test:\n', 1)[1].split('  lint:\n', 1)[0]
+        platforms = re.findall(r'- rust: ([^\n]+)\n\s+runner:\n\s+platform: ([^\n]+)\n\s+os: ([^\n]+)', test)
+        self.assertEqual(set(platforms), {
+            ('stable', 'linux-x86_64', 'ubuntu-24.04'),
+            ('stable', 'linux-aarch64', 'ubuntu-24.04-arm'),
+            ('stable', 'macos-x86_64', 'macos-15-intel'),
+            ('stable', 'macos-aarch64', 'macos-15'),
+            ('1.94.0', 'linux-x86_64', 'ubuntu-24.04'),
+        })
+        self.assertEqual(len(platforms), 5)
+        lint = full.split('  lint:\n', 1)[1].split('  installer:\n', 1)[0]
+        self.assertEqual(re.findall(r'platform: ([^\n]+)', lint), ['linux-x86_64', 'macos-aarch64'])
+        self.assertNotRegex(full, r'(?m)^\s*(?:runs-on|os):\s+windows')
+        self.assertIn('needs: [frontend, test, lint, installer, source-package]', full)
+        caller = (workflows / 'ci.yml').read_text()
+        self.assertIn("if: github.event_name == 'workflow_dispatch'", caller)
+        self.assertIn('needs: [scope, fast, full-qualification]', caller)
+        self.assertIn('uses: ./.github/workflows/full-ci.yml', caller)
+        self.assertNotIn('windows', caller.lower())
 
 
 if __name__ == '__main__':

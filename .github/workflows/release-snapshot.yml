@@ -7,9 +7,6 @@ on:
       - 'scripts/release-assets.py'
       - 'scripts/release_snapshot.py'
       - 'scripts/test-release-snapshot.py'
-      - 'scripts/windows_release.py'
-      - 'scripts/windows_zip.py'
-      - 'scripts/windows_probe.py'
   push:
     branches: [main]
     paths:
@@ -17,9 +14,6 @@ on:
       - 'scripts/release-assets.py'
       - 'scripts/release_snapshot.py'
       - 'scripts/test-release-snapshot.py'
-      - 'scripts/windows_release.py'
-      - 'scripts/windows_zip.py'
-      - 'scripts/windows_probe.py'
 
 permissions:
   contents: read
