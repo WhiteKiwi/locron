@@ -30,8 +30,7 @@ released. No historical tag/artifact alteration.
    current README/INSTALL/RELEASE/WINDOWS_DISTRIBUTION support/install guidance and
    related public-facing platform claims, without removing old records or requiring
    Windows compile/test. Preserve exact source/signing/checksum, artifact provenance,
-   audit and all Unix test coverage. Do not introduce a different CI tier policy in
-   this platform-only change unless separately adopted by owner and reviewed.
+   audit and all Unix test coverage. The owner separately adopted the light PR/main and manual full release model at 18:24:55 KST; the coherent CI tier transition below is in scope.
 3. **Qualification and required-rule transition.** Verify: exact reviewed source,
    syntax/policy fixture tests, actual ordinary non-Windows PR required jobs and
    release snapshot/audit checks; no Windows execution. Current rule set 21282730
@@ -40,6 +39,40 @@ released. No historical tag/artifact alteration.
    explicit reviewed root approval for narrow removal only after exact candidate's
    non-Windows PR results and current signed base's non-Windows results are proven.
    Maintain strict, deletion, integration IDs and every non-Windows context. Exact
-   signed main must then pass normal non-Windows CI; no tag/release/deploy here.
+   signed main must then pass ordinary non-Windows fast CI; no tag/release/deploy here.
    Preserve prior run and rule data, stop if checks fail or current policy drifts.
    Close issue once actual normal source integration and rule readback are accepted.
+
+## Coherent CI tier amendment (owner 18:24:55 KST)
+
+Ordinary PR and signed-main CI run quick deterministic checks, preserving full
+security audit requirements and exact source binding. High-risk affected integration
+results are provided by development at the exact PR revision; no automatically
+repeated all-platform campaign by default. Unknown paths select the conservative
+complete quick inventory, not a false empty selection. A single fail-closed stable
+required aggregate records selected success, missing/failure/cancel and expected
+skip under actual event/selection. Exact prior source evidence is not a substitute
+for a newly affected integration.
+
+Release is explicitly manually dispatched on the exact immutable release tag, no
+automatic tag/push deployment. A same-candidate reusable full qualification gate
+runs all retained macOS/Linux platform, MSRV, lint, frontend, installer and source
+package jobs, with a strict aggregate checking all their success before any artifact
+work. Require audited exact repo/tag/commit/current main ancestry, preserving
+version/source identity and release hardening; do not allow a general arbitrary
+ref override. No stale main fast status may satisfy full qualification. Build once
+per supported target, preserve exact artifact/provenance validation, signing and
+publication/replacement safeguards; no live release during this PR. Keep audit as
+an independent normal security gate. Existing deliberate exclusions/negative
+controls remain; retired Windows-only tests are not active.
+
+Transition exception for this policy change: preserve the old required non-Windows
+contexts until an actual exact candidate full non-Windows qualification is accepted
+through an ordinary supported event (one run only; no Windows work). Parent reviews
+exact status identities and accepts minimal active ruleset successor only after
+that proof: `PR fast required` (or a precisely equivalent stable aggregate) for
+future routine PRs, preserving strict/deletion/no bypass and any separate security
+checks. New signed-main fast must pass. Do not use skipped/missing Windows jobs as
+success or change the ruleset merely to unblock unqualified code. If candidate
+full proof cannot be obtained under current requirements, HOLD for the exact
+policy transition rather than invent a bypass.

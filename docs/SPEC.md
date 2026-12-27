@@ -859,3 +859,6 @@ instructions must describe the hosted process.
 ## Supported platform scope (2026-12-27)
 
 The product supports macOS and Linux only. Windows is not an available, qualified or promised distribution platform. Do not build, test, package, sign, publish or advertise Windows as part of ordinary CI or release. Prior source/history and immutable released artifacts remain preserved; no Windows release or support is implied by retained conditional implementation. A future Windows milestone requires an explicit product decision and new native qualification. Current non-Windows behavior, supported architectures, validation and immutable release guarantees remain unchanged.
+
+
+Ordinary PR/main CI provides fast deterministic and required security checks; relevant high-risk integrations are qualified during development and attached to the exact PR. Full supported-platform qualification and packaging happen only through explicit manual release, on the same exact candidate, with immutable verified artifacts. Changes to this CI policy itself require an ordinary reviewed transition with actual supported-platform proof.
