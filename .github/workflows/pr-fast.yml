@@ -1,48 +1,30 @@
-name: PR fast CI
+name: PR fast checks
 
 on:
-  pull_request:
+  workflow_call:
+    inputs:
+      docs:
+        required: true
+        type: string
+      frontend:
+        required: true
+        type: string
+      linux:
+        required: true
+        type: string
+      windows:
+        required: true
+        type: string
+      msrv:
+        required: true
+        type: string
 
 permissions:
   contents: read
 
-concurrency:
-  group: pr-fast-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
-
 jobs:
-  classify:
-    name: Classify exact merged PR tree
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    outputs:
-      docs: ${{ steps.select.outputs.docs }}
-      frontend: ${{ steps.select.outputs.frontend }}
-      linux: ${{ steps.select.outputs.linux }}
-      windows: ${{ steps.select.outputs.windows }}
-      msrv: ${{ steps.select.outputs.msrv }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 2
-          persist-credentials: false
-      - name: Verify merged tree identity and classify changed paths
-        id: select
-        env:
-          BASE: ${{ github.event.pull_request.base.sha }}
-          HEAD: ${{ github.event.pull_request.head.sha }}
-        run: |
-          set -euo pipefail
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD^1)" = "$BASE"
-          test "$(git rev-parse HEAD^2)" = "$HEAD"
-          git diff --no-renames --name-only -z "$BASE" HEAD > "$RUNNER_TEMP/pr-fast-paths"
-          python3 -B scripts/pr-fast-policy.py classify "$RUNNER_TEMP/pr-fast-paths" >> "$GITHUB_OUTPUT"
-          python3 -B scripts/test-pr-fast-policy.py
-
   docs:
-    needs: classify
-    if: needs.classify.outputs.docs == 'true'
+    if: inputs.docs == 'true'
     name: Documentation diff
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -54,8 +36,7 @@ jobs:
       - run: git diff --check HEAD^1 HEAD
 
   frontend:
-    needs: classify
-    if: needs.classify.outputs.frontend == 'true'
+    if: inputs.frontend == 'true'
     name: Dashboard frontend fast / Node 24.21.0
     timeout-minutes: 15
     runs-on: ubuntu-24.04
@@ -88,8 +69,7 @@ jobs:
           test -z "$(git ls-files --others -- dist)"
 
   linux:
-    needs: classify
-    if: needs.classify.outputs.linux == 'true'
+    if: inputs.linux == 'true'
     name: Linux deterministic contracts and lint
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -112,8 +92,7 @@ jobs:
       - run: cargo test -p locron-server --test contract --locked
 
   windows:
-    needs: classify
-    if: needs.classify.outputs.windows == 'true'
+    if: inputs.windows == 'true'
     name: Windows fast core / ${{ matrix.platform }}
     timeout-minutes: 25
     strategy:
@@ -147,8 +126,7 @@ jobs:
       - run: cargo test -p locron-core --lib --locked -- --test-threads=1
 
   msrv:
-    needs: classify
-    if: needs.classify.outputs.msrv == 'true'
+    if: inputs.msrv == 'true'
     name: MSRV workspace check / Rust 1.94.0
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -165,8 +143,8 @@ jobs:
       - run: cargo +1.94.0 check --workspace --locked
 
   required:
-    name: PR fast required
-    needs: [classify, docs, frontend, linux, windows, msrv]
+    name: Selected fast checks
+    needs: [docs, frontend, linux, windows, msrv]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -176,11 +154,9 @@ jobs:
           persist-credentials: false
       - name: Require every selected check and only expected skips
         env:
-          CLASSIFICATION: ${{ needs.classify.result }}
-          SELECTION: ${{ toJSON(needs.classify.outputs) }}
+          SELECTION: ${{ toJSON(inputs) }}
           RESULTS: >-
             {"docs":"${{ needs.docs.result }}","frontend":"${{ needs.frontend.result }}","linux":"${{ needs.linux.result }}","windows":"${{ needs.windows.result }}","msrv":"${{ needs.msrv.result }}"}
         run: |
           set -euo pipefail
-          test "$CLASSIFICATION" = success
           python3 -B scripts/pr-fast-policy.py verify "$SELECTION" "$RESULTS"

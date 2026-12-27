@@ -21,6 +21,9 @@ class Selection(unittest.TestCase):
         code = {'linux', 'windows', 'frontend'}
         for paths, expected in [
             (['docs/guide.md'], {'docs'}),
+            (['docs/RELEASE.md'], code | {'msrv'}),
+            (['docs/planning/PR_FAST_CI_2026-12-27.md'], code | {'msrv'}),
+            (['packaging/unknown'], code | {'msrv'}),
             (['crates/locron-server/frontend/src/router.ts'], {'frontend'}),
             (['crates/locron-server/frontend/dist/new.js'], {'frontend'}),
             (['crates/locron-core/src/lib.rs'], code),
@@ -49,6 +52,27 @@ class Selection(unittest.TestCase):
             policy.validate(selection, {'docs': 'success'})
         with self.assertRaises(ValueError):
             policy.validate(dict.fromkeys(policy.CHECKS, 'false'), dict.fromkeys(policy.CHECKS, 'skipped'))
+
+
+    def test_required_caller_fast_only_and_high_risk_full(self):
+        for paths in (['docs/guide.md'], ['crates/locron-core/src/lib.rs'], ['.github/workflows/ci.yml']):
+            selected = policy.classify(paths)
+            full = 'msrv' in selected
+            selection = {name: str(name in selected).lower() for name in policy.CHECKS} | {'full': str(full).lower()}
+            results = {name: 'success' if full else 'skipped' for name in policy.FULL_JOBS}
+            results |= dict.fromkeys(policy.EXPLORATORY, 'skipped') | {'scope': 'success', 'fast': 'success'}
+            policy.validate_required(selection, results)
+            for name in ('scope', 'fast', *policy.FULL_JOBS, *policy.EXPLORATORY):
+                for bad in ('failure', 'cancelled', 'success', 'skipped'):
+                    if results[name] != bad:
+                        with self.subTest(paths=paths, name=name, bad=bad), self.assertRaises(ValueError):
+                            policy.validate_required(selection, results | {name: bad})
+            with self.assertRaises(ValueError):
+                policy.validate_required(selection | {'full': str(not full).lower()}, results)
+            with self.assertRaises(ValueError):
+                policy.validate_required(selection, {name: result for name, result in results.items() if name != 'fast'})
+            with self.assertRaises(ValueError):
+                policy.validate_required(selection, results | {'unknown': 'success'})
 
 
 class Release(unittest.TestCase):

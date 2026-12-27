@@ -130,7 +130,7 @@ locron-v{version}-{target}/
 The repository employs three automated GitHub Actions workflows:
 
 ### A. Validation CI (`.github/workflows/ci.yml`)
-- **Trigger**: Every push to `main`, manual dispatch, and PRs changing CI/release policy, packaging or operational scripts. Ordinary PRs run `.github/workflows/pr-fast.yml`.
+- **Trigger**: Every push to `main`, manual dispatch, and pull requests. The same CI workflow selects full qualification for main/manual and high-risk PR paths. Routine PRs invoke reusable `.github/workflows/pr-fast.yml`.
 - **Tests**: Rust 1.94.0 on Ubuntu x86_64 and stable on the four supported hosted platforms.
 - **Lint**: pinned Rust 1.98.0, rustfmt, warnings-denied Clippy, and dependency-direction checks.
 - **Installer/scripts**: shellcheck, checksum/version/inventory fixtures, and deterministic signing,
@@ -140,7 +140,7 @@ The repository employs three automated GitHub Actions workflows:
 
 ### A1. Fast PR CI
 
-`pr-fast.yml` classifies the verified merged PR tree. Markdown-only docs use a diff check; frontend-only changes use typecheck, tests, build and exact committed assets. Rust and mixed/unknown changes use Linux deterministic contracts and lint plus native Windows x64/ARM64 compile and Core checks; dependency, build and unknown paths also require the MSRV compile check. All selected checks must pass; `PR fast required` is the stable aggregate status. Until this status is explicitly selected in the reviewed repository ruleset, the old required statuses remain authoritative. Preserve strict up-to-date policy. Full CI remains mandatory on the exact main release candidate; no full native qualification is implied by the fast status.
+`pr-fast.yml` classifies the verified merged PR tree. Markdown-only docs use a diff check; frontend-only changes use typecheck, tests, build and exact committed assets. Rust and mixed/unknown changes use Linux deterministic contracts and lint plus native Windows x64/ARM64 compile and Core checks; dependency, build and unknown paths also require the MSRV compile check. All selected checks must pass. High-risk CI/release/packaging/operational script and unknown changes also require the full unchanged qualification in the same run. `PR fast required` is the stable aggregate status and cannot pass if selected full or fast work fails or skips. Until this status is explicitly selected in the reviewed repository ruleset, the old required statuses remain authoritative. Preserve strict up-to-date policy. Full CI remains mandatory on the exact main release candidate; no full native qualification is implied by the fast status.
 
 ### B. Release Automation (`.github/workflows/release.yml`)
 - **Trigger**: Push of git tags matching `v*.*.*`.

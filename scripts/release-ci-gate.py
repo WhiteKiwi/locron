@@ -16,6 +16,7 @@ SUCCESS = frozenset({
     'macos-x86_64 / Rust stable', 'macos-aarch64 / Rust stable',
 })
 SKIPPED = frozenset({
+    'Classify exact merged PR tree', 'PR fast checks', 'PR fast required',
     'Windows exploratory Clippy / ${{ matrix.platform }} / Rust 1.98.0',
     'Windows exploratory tests / ${{ matrix.platform }} / Rust ${{ matrix.rust }}',
 })
