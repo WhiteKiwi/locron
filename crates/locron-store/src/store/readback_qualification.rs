@@ -273,7 +273,7 @@ fn committed_environment_readback_json_failure_keeps_the_committed_outcome() {
 }
 
 fn assert_raw_adapter(error: rusqlite::Error, kind: &str, primary: i32) {
-    let extended = error.sqlite_error().unwrap().extended_code;
+    let extended = error.sqlite_error().unwrap().extended_code.get();
     assert_eq!(extended & 0xff, primary);
     let mapped = map_store_port_error(StorePortError::Store(StoreError::Sqlite(error)));
     let CoreError::PersistenceDiagnostic(diagnostic) = mapped else {

@@ -6998,3 +6998,63 @@ Follow `planning/DEFER_WINDOWS_SUPPORT_2026-12-27.md` under the current SPEC ame
 
 
 The owner additionally accepted light PR/main plus manual full release. Follow the same plan amendment: supported-platform full qualification becomes reusable, called only by explicit manual release or the one reviewed transition fixture, and release requires exact same-candidate successful full output before artifact work. Ordinary fast aggregate and separate security audit remain fail-closed. Preserve prior actual failure and exact policy-transition evidence.
+
+## Independently qualify rusqlite 0.44 and Jiff 1.1 (2026-12-29)
+
+The two open Dependabot changes are independent maintenance, not a product
+scope change. The frozen SPEC, persisted schema, structured error contract,
+scheduler/DST semantics, supported macOS/Linux platforms and current CI policy
+remain unchanged. Do not combine both dependency graphs into an unqualified
+merge. Baseline signed main: `8b13ead84249e12b69f8be63b2f746021c8fc01d`.
+
+### rusqlite 0.44.0 (PR #218, execution issue #228)
+
+Current bot head `6094c1abb26df92997f8f4e997033ebb63910a8e` changes
+rusqlite 0.41.1 → 0.44.0 and bundled libsqlite3-sys 0.39.1 → 0.41.0.
+The zip/nix lock movement already accepted in #220 must not be duplicated.
+[Upstream rejects zero extended codes](https://github.com/rusqlite/rusqlite/pull/1996);
+the failed ordinary Linux/MSRV run
+[52171283372](https://github.com/WhiteKiwi/locron/actions/runs/52171283372)
+shows the impacted extended-code type now is NonZero<i32>. Preserve exact i32
+diagnostic numbers by extracting the integer with get() at the dependency
+boundary before the existing low-byte mask and storage/reporting. Inspect all
+callers including retained unsupported Windows-only source for the same
+mechanical compatibility, without enabling or claiming Windows qualification.
+No schema, SQL, error classification, busy/retry, deadline or durability change.
+
+1. Review exact upstream and bot delta, retain current locked graph outside
+   rusqlite/libsqlite3-sys. **Verify:** current signed main and complete lock
+   comparison, no unrelated version movement.
+2. Separate development sub-session implements boundary conversion only.
+   **Verify:** existing actual raw adapter busy/locked and storage diagnostic
+   fixtures remain unweakened; focused store contention and readback tests pass
+   at the exact candidate and format/check does not change unrelated source.
+3. **Verify:** ordinary required CI and Audit green on the exact reviewed
+   candidate, matched signed main and current main ordinary gate terminal.
+   No publishing or deployment.
+
+### Jiff 1.1.1 (PR #219, execution issue #229)
+
+Current bot head `e3de9b833ee47cbfa9578b0f8b5a80b1665dd41b`
+replaces Jiff 0.2.38 with 1.1.1 and adjusts its associated core/static/tzdb
+graph. Upstream [1.0 migration notes](https://github.com/BurntSushi/jiff/blob/eaac039b8afb99d2a774661e63bc4ffac53f27a4/CHANGELOG.md#100-2026-11-15)
+explicitly rename Timestamp::to_zoned to Timestamp::to_zoned_datetime; the new
+method still consumes the same Timestamp and TimeZone and returns the zoned
+datetime. [Prior run 52171292282](https://github.com/WhiteKiwi/locron/actions/runs/52171292282)
+fails on the missing method and dependent inference. Replace all ten exact
+calls in schedule.rs, including existing brute-force oracle; retain the same
+timezone, microsecond bounds, disambiguation, cursor and scheduling calculations.
+Upstream includes actual time-zone/calendar fixes, so passing compilation
+alone is insufficient. Do not alter tests to accommodate a scheduling
+behavior change.
+
+1. Review current main separately after any #218 integration and exact
+   Jiff lock graph. **Verify:** all package changes justified by Jiff or
+   prior independently accepted dependency changes, no unrelated drift.
+2. Separate development sub-session updates only required renamed API calls.
+   **Verify:** existing scheduler test suite passes including spring gap/fall
+   fold, calendar rank/minute-oracle comparison, configurable zone, long-range
+   counts, cursor/deadline bounds and time parsing; no changed expectations.
+3. **Verify:** ordinary required CI and Audit green on the exact reviewed
+   candidate, matched signed main and current main ordinary gate terminal.
+   No publishing or deployment.
