@@ -121,7 +121,7 @@ impl OpenTrace {
                 "{} category=sqlite primary={:?} extended={}",
                 self.prefix(stage),
                 code.code,
-                code.extended_code,
+                code.extended_code.get(),
             ),
             StoreError::Sqlite(_) => format!("{} category=sqlite", self.prefix(stage)),
             _ => format!("{} category=store", self.prefix(stage)),
@@ -158,7 +158,7 @@ impl OpenTrace {
                 "{} category=sqlite primary={:?} extended={}",
                 self.prefix(stage),
                 code.code,
-                code.extended_code
+                code.extended_code.get()
             ),
             _ => eprintln!("{} category=sqlite", self.prefix(stage)),
         }

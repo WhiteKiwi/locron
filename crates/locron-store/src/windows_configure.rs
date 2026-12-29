@@ -88,11 +88,11 @@ fn observed_deadline(
 
 #[cfg(test)]
 fn is_exact_busy(error: &rusqlite::Error) -> bool {
-    matches!(error, rusqlite::Error::SqliteFailure(code, _) if code.extended_code == 5)
+    matches!(error, rusqlite::Error::SqliteFailure(code, _) if code.extended_code.get() == 5)
 }
 
 fn is_wal_contention(error: &rusqlite::Error) -> bool {
-    matches!(error, rusqlite::Error::SqliteFailure(code, _) if matches!(code.extended_code, 5 | 261))
+    matches!(error, rusqlite::Error::SqliteFailure(code, _) if matches!(code.extended_code.get(), 5 | 261))
 }
 
 #[cfg(test)]
@@ -460,8 +460,8 @@ pub(crate) mod diagnostics {
 
         pub(super) fn sqlite_result<T>(&mut self, result: &rusqlite::Result<T>) {
             if let Err(rusqlite::Error::SqliteFailure(code, _)) = result {
-                self.observed_primary = Some(code.extended_code & 0xff);
-                self.observed_extended = Some(code.extended_code);
+                self.observed_primary = Some(code.extended_code.get() & 0xff);
+                self.observed_extended = Some(code.extended_code.get());
             }
         }
 

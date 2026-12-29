@@ -206,8 +206,8 @@ impl Operation {
     pub(crate) fn sqlite_codes(&self, error: &rusqlite::Error) {
         if let Some(code) = error.sqlite_error() {
             let mut facts = self.facts.borrow_mut();
-            facts.sqlite_primary_code = Some(code.extended_code & 0xff);
-            facts.sqlite_extended_code = Some(code.extended_code);
+            facts.sqlite_primary_code = Some(code.extended_code.get() & 0xff);
+            facts.sqlite_extended_code = Some(code.extended_code.get());
         }
     }
 
@@ -281,8 +281,8 @@ impl Operation {
             match error.original_error() {
                 StoreError::Sqlite(error) => {
                     if let Some(code) = error.sqlite_error() {
-                        facts.sqlite_primary_code = Some(code.extended_code & 0xff);
-                        facts.sqlite_extended_code = Some(code.extended_code);
+                        facts.sqlite_primary_code = Some(code.extended_code.get() & 0xff);
+                        facts.sqlite_extended_code = Some(code.extended_code.get());
                     }
                     facts.kind = match error.sqlite_error_code() {
                         Some(rusqlite::ErrorCode::DatabaseBusy) => "busy",
