@@ -653,7 +653,7 @@ impl CronExpression {
         }
         let lower = jiff::Timestamp::from_microsecond(after.epoch_micros())
             .map_err(|error| cron_error(&error.to_string()))?
-            .to_zoned(zone.clone())
+            .to_zoned_datetime(zone.clone())
             .date();
         let mut date = self.matching_date_at_or_after(lower)?;
         let mut result = Vec::with_capacity(count);
@@ -747,11 +747,11 @@ impl CronExpression {
     ) -> Result<Vec<Timestamp>, ValidationError> {
         let lower = jiff::Timestamp::from_microsecond(after.epoch_micros())
             .map_err(|error| cron_error(&error.to_string()))?
-            .to_zoned(zone.clone())
+            .to_zoned_datetime(zone.clone())
             .date();
         let upper = jiff::Timestamp::from_microsecond(through.epoch_micros())
             .map_err(|error| cron_error(&error.to_string()))?
-            .to_zoned(zone.clone())
+            .to_zoned_datetime(zone.clone())
             .date();
         let mut date = self.matching_date_at_or_before(upper)?;
         let mut newest = Vec::with_capacity(limit);
@@ -788,10 +788,10 @@ impl CronExpression {
     ) -> Result<OccurrenceStats, ValidationError> {
         let lower_zoned = jiff::Timestamp::from_microsecond(after.epoch_micros())
             .map_err(|error| cron_error(&error.to_string()))?
-            .to_zoned(zone.clone());
+            .to_zoned_datetime(zone.clone());
         let upper_zoned = jiff::Timestamp::from_microsecond(through.epoch_micros())
             .map_err(|error| cron_error(&error.to_string()))?
-            .to_zoned(zone.clone());
+            .to_zoned_datetime(zone.clone());
         let lower_date = lower_zoned.date();
         let upper_date = upper_zoned.date();
         let time_count = u64::try_from(self.hour.allowed.len())
@@ -815,8 +815,8 @@ impl CronExpression {
             let before = at
                 .checked_sub(jiff::Span::new().microseconds(1))
                 .map_err(|error| cron_error(&error.to_string()))?
-                .to_zoned(zone.clone());
-            let after_transition = at.to_zoned(zone.clone());
+                .to_zoned_datetime(zone.clone());
+            let after_transition = at.to_zoned_datetime(zone.clone());
             if after_transition.datetime() > before.datetime() {
                 let mut date = before.date();
                 loop {
@@ -868,11 +868,11 @@ impl CronExpression {
     ) -> Result<Option<Timestamp>, ValidationError> {
         let lower = jiff::Timestamp::from_microsecond(after.epoch_micros())
             .map_err(|error| cron_error(&error.to_string()))?
-            .to_zoned(zone.clone())
+            .to_zoned_datetime(zone.clone())
             .date();
         let upper = jiff::Timestamp::from_microsecond(through.epoch_micros())
             .map_err(|error| cron_error(&error.to_string()))?
-            .to_zoned(zone.clone())
+            .to_zoned_datetime(zone.clone())
             .date();
         let mut date = self.matching_date_at_or_after(lower)?;
         while let Some(candidate_date) = date {
@@ -1131,7 +1131,7 @@ mod tests {
         let mut result = Vec::new();
         while current <= through.epoch_micros() {
             let instant = jiff::Timestamp::from_microsecond(current).unwrap();
-            let zoned = instant.to_zoned(zone.clone());
+            let zoned = instant.to_zoned_datetime(zone.clone());
             let datetime = zoned.datetime();
             let date = datetime.date();
             let hour = datetime.hour().cast_unsigned();
